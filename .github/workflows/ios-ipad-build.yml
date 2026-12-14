@@ -89,7 +89,7 @@ jobs:
 
       - name: Install host build tools (Homebrew)
         run: |
-          brew install ninja meson pkg-config ccache boost gettext
+          brew install ninja meson pkg-config ccache boost gettext gperf
           echo "/opt/homebrew/opt/gettext/bin" >> "$GITHUB_PATH"
 
       - name: Configure Qt paths & restore Qt 6 cache

@@ -572,6 +572,7 @@ echo "[20/22] Cross-compiling Tier-1 KDE Frameworks 6..."
 build_kf6_ios kconfig        -DKCONFIG_USE_DBUS=OFF -DKCONFIG_USE_QML=OFF
 build_kf6_ios kcoreaddons    -DKCOREADDONS_USE_QML=OFF -DENABLE_INOTIFY=OFF
 build_kf6_ios ki18n          -DBUILD_WITH_QML=OFF
+build_kf6_ios kcodecs
 build_kf6_ios kwidgetsaddons -DBUILD_DESIGNERPLUGIN=OFF
 build_kf6_ios kitemviews     -DBUILD_DESIGNERPLUGIN=OFF
 build_kf6_ios kguiaddons     -DWITH_WAYLAND=OFF -DWITH_X11=OFF -DBUILD_GEO_SCHEME_HANDLER=OFF -DWITH_QML=OFF
