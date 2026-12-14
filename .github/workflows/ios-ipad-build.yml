@@ -94,7 +94,7 @@ jobs:
 
       - name: Configure Qt paths & restore Qt 6 cache
         id: cache-qt
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/Qt/${{ env.QT_VERSION }}
           key: qt6-ios-macos-${{ env.QT_VERSION }}-v1
@@ -111,6 +111,13 @@ jobs:
             -O "${RUNNER_TEMP}/Qt" \
             -m qt5compat qtshadertools
 
+      - name: Save Qt 6 cache immediately
+        if: steps.cache-qt.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/Qt/${{ env.QT_VERSION }}
+          key: qt6-ios-macos-${{ env.QT_VERSION }}-v1
+
       - name: Export build environment variables
         run: |
           QT_ROOT="${RUNNER_TEMP}/Qt/${QT_VERSION}"
@@ -123,17 +130,29 @@ jobs:
           echo "CCACHE_COMPRESS=1" >> "$GITHUB_ENV"
 
       - name: Restore cross-compiled iOS 3rd-party + KF6 dependencies cache
-        uses: actions/cache@v4
+        id: cache-deps
+        uses: actions/cache/restore@v4
         with:
           path: |
             _ios_deps/${{ matrix.platform }}
             _ios_deps/host
           key: krita-ios-deps-${{ matrix.platform }}-qt${{ env.QT_VERSION }}-${{ hashFiles('packaging/ios/build-ios-deps.sh', 'packaging/ios/ios.toolchain.cmake', 'packaging/ios/patches/**') }}
+          restore-keys: |
+            krita-ios-deps-${{ matrix.platform }}-qt${{ env.QT_VERSION }}-
 
       - name: Build static iOS 3rd-party & KF6 dependencies
         run: |
           chmod +x packaging/ios/build-ios-deps.sh packaging/ios/package-ipa.sh
           ./packaging/ios/build-ios-deps.sh
+
+      - name: Save cross-compiled iOS dependencies cache
+        if: always() && steps.cache-deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            _ios_deps/${{ matrix.platform }}
+            _ios_deps/host
+          key: krita-ios-deps-${{ matrix.platform }}-qt${{ env.QT_VERSION }}-${{ hashFiles('packaging/ios/build-ios-deps.sh', 'packaging/ios/ios.toolchain.cmake', 'packaging/ios/patches/**') }}
 
       - name: Restore ccache for Krita C++ build
         uses: actions/cache@v4

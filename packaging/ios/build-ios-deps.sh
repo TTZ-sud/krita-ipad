@@ -73,8 +73,8 @@ fetch_tarball() {
     local url="$1"
     local archive="${DEPS_DOWNLOAD_DIR}/$(basename "${url}")"
     if [[ ! -f "${archive}" ]]; then
-        echo "  -> Downloading ${url}"
-        curl -fL --retry 3 "${url}" -o "${archive}.tmp"
+        echo "  -> Downloading ${url}" >&2
+        curl -fsSL --retry 3 "${url}" -o "${archive}.tmp"
         mv "${archive}.tmp" "${archive}"
     fi
     echo "${archive}"
