@@ -550,6 +550,13 @@ build_kf6_ios() {
     arc="$(fetch_tarball "${KF6_BASE_URL}/${name}-${KF6_VER}.tar.xz")"
     rm -rf "${DEPS_BUILD_ROOT}/kf6_${name}" && mkdir -p "${DEPS_BUILD_ROOT}/kf6_${name}/src"
     tar -xf "${arc}" --strip-components=1 -C "${DEPS_BUILD_ROOT}/kf6_${name}/src"
+    if [[ -d "${PATCHES_DIR}/kf6_${name}" ]]; then
+        pushd "${DEPS_BUILD_ROOT}/kf6_${name}/src" >/dev/null
+        for p in "${PATCHES_DIR}/kf6_${name}/"*.patch; do
+            [[ -f "${p}" ]] && patch -p1 < "${p}"
+        done
+        popd >/dev/null
+    fi
     cmake "${COMMON_CMAKE_IOS_ARGS[@]}" \
         -S "${DEPS_BUILD_ROOT}/kf6_${name}/src" \
         -B "${DEPS_BUILD_ROOT}/kf6_${name}/bld" \
