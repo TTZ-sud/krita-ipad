@@ -168,7 +168,7 @@ jobs:
             -S "${GITHUB_WORKSPACE}" \
             -B "${GITHUB_WORKSPACE}/_build_${IOS_PLATFORM}" \
             -DCMAKE_TOOLCHAIN_FILE="${GITHUB_WORKSPACE}/packaging/ios/ios.toolchain.cmake" \
-            -DIOS_PLATFORM="${IOS_PLATFORM}" \
+            -DKRITA_IOS_PLATFORM="${IOS_PLATFORM}" \
             -DCMAKE_OSX_DEPLOYMENT_TARGET="${IOS_DEPLOYMENT_TARGET}" \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="${GITHUB_WORKSPACE}/_install_${IOS_PLATFORM}" \
