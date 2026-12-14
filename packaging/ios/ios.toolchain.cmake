@@ -68,6 +68,14 @@ if(CMAKE_HOST_APPLE)
     )
     set(CMAKE_C_COMPILER "${_IOS_CLANG}" CACHE FILEPATH "iOS C compiler")
     set(CMAKE_CXX_COMPILER "${_IOS_CLANGXX}" CACHE FILEPATH "iOS C++ compiler")
+
+    # Resolve host ninja binary explicitly before hermetic search flags disable PATH program lookup
+    if(NOT CMAKE_MAKE_PROGRAM)
+        find_program(_HOST_NINJA NAMES ninja ninja-build HINTS /opt/homebrew/bin /usr/local/bin)
+        if(_HOST_NINJA)
+            set(CMAKE_MAKE_PROGRAM "${_HOST_NINJA}" CACHE FILEPATH "Host Ninja build tool")
+        endif()
+    endif()
 else()
     set(CMAKE_OSX_SYSROOT "${_IOS_SDK_NAME}" CACHE STRING "iOS SDK sysroot")
 endif()
@@ -108,9 +116,8 @@ set(CMAKE_FIND_ROOT_PATH ${_IOS_ROOT_PATHS} CACHE STRING "Hermetic iOS search ro
 set(CMAKE_PREFIX_PATH "${KRITA_IOS_DEPS_PREFIX};${QT_IOS_PREFIX}" CACHE STRING "CMake prefix path" FORCE)
 
 # Hermetically isolate headers/libs/packages from host macOS Homebrew (/opt/homebrew)
-# while still running host build tools (moc, rcc, uic, kconfig_compiler_kf6, ninja, python).
+# while still allowing host build tools (moc, rcc, uic, kconfig_compiler_kf6, ninja, python, pkg-config) via PATH.
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
-set(CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH FALSE)
