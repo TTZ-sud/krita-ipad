@@ -484,7 +484,7 @@ if ! is_built "gsl"; then
     done
     popd >/dev/null
     cmake "${COMMON_CMAKE_IOS_ARGS[@]}" -S "${DEPS_BUILD_ROOT}/gsl/src" -B "${DEPS_BUILD_ROOT}/gsl/bld" \
-        -DNO_AMPL_BINDINGS=ON -DGSL_DISABLE_TESTS=ON -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+        -DNO_AMPL_BINDINGS=ON -DGSL_DISABLE_TESTS=ON -DRUN_RESULT=0 -DCMAKE_POLICY_VERSION_MINIMUM=3.5
     cmake --build "${DEPS_BUILD_ROOT}/gsl/bld" -j "${BUILD_JOBS}" --target install
     mark_built "gsl"
 fi
