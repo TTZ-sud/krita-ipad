@@ -102,11 +102,12 @@ jobs:
       - name: Install Qt 6 (macOS host + iOS static target) via aqtinstall
         if: steps.cache-qt.outputs.cache-hit != 'true'
         run: |
-          python3 -m pip install --upgrade pip aqtinstall
-          python3 -m aqt install-qt mac desktop "${QT_VERSION}" clang_64 \
+          python3 -m venv "${RUNNER_TEMP}/aqt-venv"
+          "${RUNNER_TEMP}/aqt-venv/bin/pip" install --upgrade pip aqtinstall
+          "${RUNNER_TEMP}/aqt-venv/bin/aqt" install-qt mac desktop "${QT_VERSION}" clang_64 \
             -O "${RUNNER_TEMP}/Qt" \
             -m qt5compat qtshadertools
-          python3 -m aqt install-qt mac ios "${QT_VERSION}" ios \
+          "${RUNNER_TEMP}/aqt-venv/bin/aqt" install-qt mac ios "${QT_VERSION}" ios \
             -O "${RUNNER_TEMP}/Qt" \
             -m qt5compat qtshadertools
 
