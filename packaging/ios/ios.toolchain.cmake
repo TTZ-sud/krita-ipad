@@ -88,6 +88,7 @@ endif()
 # Force static libraries & PIC across all 3rd-party deps, KF6, and Krita
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build static libraries on iOS" FORCE)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON CACHE BOOL "Enable PIC" FORCE)
+set(KF_IGNORE_PLATFORM_CHECK ON CACHE BOOL "Allow cross-compiling KDE Frameworks 6 for iOS" FORCE)
 
 # Disable automatic Xcode code signing during CI / unsigned builds
 set(CMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED "NO" CACHE STRING "" FORCE)
