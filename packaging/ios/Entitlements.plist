@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Allowed on free Apple ID personal provisioning profiles (iOS 15+ / SideStore / AltStore).
+         Unlocks higher Jetsam RAM ceiling on 8GB/16GB iPads for large multi-layer Krita canvases. -->
+    <key>com.apple.developer.kernel.increased-memory-limit</key>
+    <true/>
+</dict>
+</plist>

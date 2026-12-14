@@ -1,0 +1,223 @@
+name: Build Krita for iPadOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      ios_platform:
+        description: "Target iPadOS platform"
+        required: true
+        default: "OS64"
+        type: choice
+        options:
+          - OS64
+          - SIMULATORARM64
+          - BOTH
+      qt_version:
+        description: "Qt 6 release version (via aqtinstall)"
+        required: true
+        default: "6.8.3"
+        type: string
+      enable_pch:
+        description: "Enable Precompiled Headers (faster C++ compilation)"
+        required: true
+        default: true
+        type: boolean
+      simulator_smoke_test:
+        description: "Boot iPad Simulator and smoke-test launch (when building SIMULATORARM64)"
+        required: false
+        default: true
+        type: boolean
+  push:
+    branches:
+      - "ipad*"
+      - "ios*"
+      - "feat/ipad*"
+    paths:
+      - "CMakeLists.txt"
+      - "krita/**"
+      - "libs/**"
+      - "plugins/**"
+      - "qmlmodules/**"
+      - "packaging/ios/**"
+      - ".github/workflows/ios-ipad-build.yml"
+
+concurrency:
+  group: krita-ipad-${{ github.ref }}-${{ inputs.ios_platform || 'OS64' }}
+  cancel-in-progress: true
+
+jobs:
+  prepare-matrix:
+    runs-on: ubuntu-latest
+    outputs:
+      platforms: ${{ steps.set-matrix.outputs.platforms }}
+    steps:
+      - id: set-matrix
+        run: |
+          CHOICE="${{ inputs.ios_platform || 'OS64' }}"
+          if [[ "${CHOICE}" == "BOTH" ]]; then
+            echo 'platforms=["OS64","SIMULATORARM64"]' >> "$GITHUB_OUTPUT"
+          else
+            echo "platforms=[\"${CHOICE}\"]" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-ipados:
+    name: iPadOS (${{ matrix.platform }})
+    needs: prepare-matrix
+    runs-on: macos-15
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJson(needs.prepare-matrix.outputs.platforms) }}
+
+    env:
+      IOS_PLATFORM: ${{ matrix.platform }}
+      IOS_DEPLOYMENT_TARGET: "16.0"
+      QT_VERSION: ${{ inputs.qt_version || '6.8.3' }}
+      ENABLE_PCH: ${{ inputs.enable_pch == false && 'OFF' || 'ON' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Select latest Xcode
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Install host build tools (Homebrew)
+        run: |
+          brew install ninja meson pkg-config ccache boost gettext
+          echo "/opt/homebrew/opt/gettext/bin" >> "$GITHUB_PATH"
+
+      - name: Configure Qt paths & restore Qt 6 cache
+        id: cache-qt
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/Qt/${{ env.QT_VERSION }}
+          key: qt6-ios-macos-${{ env.QT_VERSION }}-v1
+
+      - name: Install Qt 6 (macOS host + iOS static target) via aqtinstall
+        if: steps.cache-qt.outputs.cache-hit != 'true'
+        run: |
+          python3 -m pip install --upgrade pip aqtinstall
+          python3 -m aqt install-qt mac desktop "${QT_VERSION}" clang_64 \
+            -O "${RUNNER_TEMP}/Qt" \
+            -m qt5compat qtshadertools
+          python3 -m aqt install-qt mac ios "${QT_VERSION}" ios \
+            -O "${RUNNER_TEMP}/Qt" \
+            -m qt5compat qtshadertools
+
+      - name: Export build environment variables
+        run: |
+          QT_ROOT="${RUNNER_TEMP}/Qt/${QT_VERSION}"
+          echo "QT_HOST_PATH=${QT_ROOT}/macos" >> "$GITHUB_ENV"
+          echo "QT_IOS_PREFIX=${QT_ROOT}/ios" >> "$GITHUB_ENV"
+          echo "KRITA_IOS_DEPS_PREFIX=${GITHUB_WORKSPACE}/_ios_deps/${IOS_PLATFORM}" >> "$GITHUB_ENV"
+          echo "KRITA_HOST_DEPS_PREFIX=${GITHUB_WORKSPACE}/_ios_deps/host" >> "$GITHUB_ENV"
+          echo "CCACHE_DIR=${GITHUB_WORKSPACE}/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=3G" >> "$GITHUB_ENV"
+          echo "CCACHE_COMPRESS=1" >> "$GITHUB_ENV"
+
+      - name: Restore cross-compiled iOS 3rd-party + KF6 dependencies cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            _ios_deps/${{ matrix.platform }}
+            _ios_deps/host
+          key: krita-ios-deps-${{ matrix.platform }}-qt${{ env.QT_VERSION }}-${{ hashFiles('packaging/ios/build-ios-deps.sh', 'packaging/ios/ios.toolchain.cmake', 'packaging/ios/patches/**') }}
+
+      - name: Build static iOS 3rd-party & KF6 dependencies
+        run: |
+          chmod +x packaging/ios/build-ios-deps.sh packaging/ios/package-ipa.sh
+          ./packaging/ios/build-ios-deps.sh
+
+      - name: Restore ccache for Krita C++ build
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: krita-ios-ccache-${{ matrix.platform }}-${{ github.sha }}
+          restore-keys: |
+            krita-ios-ccache-${{ matrix.platform }}-
+
+      - name: Configure Krita for iPadOS (${{ matrix.platform }})
+        run: |
+          cmake -GNinja \
+            -S "${GITHUB_WORKSPACE}" \
+            -B "${GITHUB_WORKSPACE}/_build_${IOS_PLATFORM}" \
+            -DCMAKE_TOOLCHAIN_FILE="${GITHUB_WORKSPACE}/packaging/ios/ios.toolchain.cmake" \
+            -DIOS_PLATFORM="${IOS_PLATFORM}" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET="${IOS_DEPLOYMENT_TARGET}" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="${GITHUB_WORKSPACE}/_install_${IOS_PLATFORM}" \
+            -DBUILD_WITH_QT6=ON \
+            -DALLOW_UNSTABLE=QT6 \
+            -DKRITA_STATIC_PLUGINS=ON \
+            -DKRITA_ENABLE_PYTHON=OFF \
+            -DBUILD_TESTING=OFF \
+            -DENABLE_UPDATERS=OFF \
+            -DHIDE_SAFE_ASSERTS=ON \
+            -DFOUNDATION_BUILD=ON \
+            -DKRITA_ENABLE_PCH="${ENABLE_PCH}" \
+            -DKF6_HOST_TOOLING="${KRITA_HOST_DEPS_PREFIX}/lib/cmake" \
+            -DQT_HOST_PATH="${QT_HOST_PATH}" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Compile and install Krita
+        run: |
+          ccache -z
+          cmake --build "${GITHUB_WORKSPACE}/_build_${IOS_PLATFORM}" \
+            --target install \
+            -j "$(sysctl -n hw.ncpu)"
+          ccache -s
+
+      - name: Package iPadOS .ipa & .app bundle
+        id: package
+        run: |
+          if [[ "${IOS_PLATFORM}" == "OS64" ]]; then
+            BASENAME="Krita-iPadOS-arm64"
+          else
+            BASENAME="Krita-iPadSimulator-arm64"
+          fi
+          echo "basename=${BASENAME}" >> "$GITHUB_OUTPUT"
+          ./packaging/ios/package-ipa.sh \
+            "${GITHUB_WORKSPACE}/_install_${IOS_PLATFORM}" \
+            "${GITHUB_WORKSPACE}/_artifacts" \
+            "${BASENAME}"
+
+      - name: Smoke-test Krita launch in iPad Pro Simulator
+        if: matrix.platform == 'SIMULATORARM64' && inputs.simulator_smoke_test != false
+        run: |
+          IPAD_UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          data = json.load(sys.stdin)['devices']
+          for runtime, devs in sorted(data.items(), reverse=True):
+              if 'iOS' in runtime:
+                  for d in devs:
+                      if 'iPad' in d['name'] and d.get('isAvailable'):
+                          print(d['udid']); sys.exit(0)
+          ")
+          if [[ -n "${IPAD_UDID}" ]]; then
+            echo "Booting iPad Simulator UDID=${IPAD_UDID}..."
+            xcrun simctl boot "${IPAD_UDID}" || true
+            xcrun simctl install "${IPAD_UDID}" "${GITHUB_WORKSPACE}/_artifacts/${{ steps.package.outputs.basename }}.app"
+            xcrun simctl launch "${IPAD_UDID}" org.krita.ipad
+            sleep 8
+            xcrun simctl io "${IPAD_UDID}" screenshot "${GITHUB_WORKSPACE}/_artifacts/ipad-simulator-boot.png" || true
+            xcrun simctl shutdown "${IPAD_UDID}" || true
+          else
+            echo "No available iPad simulator runtime found on runner; skipping smoke launch."
+          fi
+
+      - name: Upload iPadOS build artifacts (.ipa + screenshot)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.basename }}
+          path: |
+            _artifacts/*.ipa
+            _artifacts/*.png
+          if-no-files-found: error
+          retention-days: 30
