@@ -577,6 +577,7 @@ endif()
 # depend on each other.
 find_package(KF${KF_MAJOR} ${MIN_FRAMEWORKS_VERSION} REQUIRED COMPONENTS
         Config
+        Codecs
         WidgetsAddons
         Completion
         CoreAddons
