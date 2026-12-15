@@ -10,25 +10,26 @@ set(libkritaconverter_LIB_SRCS
     kis_open_raster_stack_save_visitor.cpp
     )
 
+add_library(kritaoracommon STATIC ${libkritaconverter_LIB_SRCS})
+target_link_libraries(kritaoracommon PUBLIC kritaui)
+
 set(kritaoraimport_SOURCES
     ora_import.cc
-    ${libkritaconverter_LIB_SRCS}
     )
 
 kis_add_library(kritaoraimport MODULE ${kritaoraimport_SOURCES})
 
-target_link_libraries(kritaoraimport kritaui )
+target_link_libraries(kritaoraimport kritaoracommon kritaui )
 
 install(TARGETS kritaoraimport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
 set(kritaoraexport_SOURCES
     ora_export.cc
-    ${libkritaconverter_LIB_SRCS}
     )
 
 kis_add_library(kritaoraexport MODULE ${kritaoraexport_SOURCES})
 
-target_link_libraries(kritaoraexport kritaui kritaimpex)
+target_link_libraries(kritaoraexport kritaoracommon kritaui kritaimpex)
 
 install(TARGETS kritaoraexport  DESTINATION ${KRITA_PLUGIN_INSTALL_DIR})
 
