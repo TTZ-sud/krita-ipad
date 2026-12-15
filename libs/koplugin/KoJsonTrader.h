@@ -13,6 +13,7 @@
 #include <QMutex>
 #include <QSharedPointer>
 #include <QtPlugin>
+#include <optional>
 #include <kis_pointer_utils.h>
 #include "kritaplugin_export.h"
 
@@ -46,7 +47,7 @@ public:
 
     private:
         QSharedPointer<QPluginLoader> m_loader;
-        QStaticPlugin m_staticPlugin {};
+        std::optional<QStaticPlugin> m_staticPlugin;
         QString m_staticName;
         bool m_isStatic {false};
         QMutex *m_mutex = 0;

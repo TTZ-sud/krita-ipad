@@ -27,7 +27,7 @@ struct KoJsonTrader::PluginCacheEntry
     QJsonArray serviceTypes;
     QStringList mimeTypes;
     QSharedPointer<QPluginLoader> loader;
-    QStaticPlugin staticPlugin {};
+    std::optional<QStaticPlugin> staticPlugin;
     bool isStatic {false};
 };
 
@@ -234,8 +234,8 @@ QList<KoJsonTrader::Plugin> KoJsonTrader::query(const QString &servicetype, cons
             continue;
         }
 
-        if (plugin.isStatic) {
-            list << Plugin(plugin.staticPlugin, plugin.filePath, &m_mutex);
+        if (plugin.isStatic && plugin.staticPlugin.has_value()) {
+            list << Plugin(*plugin.staticPlugin, plugin.filePath, &m_mutex);
         } else {
             list << Plugin(plugin.loader, &m_mutex);
         }
@@ -266,15 +266,16 @@ KoJsonTrader::Plugin::~Plugin()
 QObject *KoJsonTrader::Plugin::instance() const
 {
     QMutexLocker l(m_mutex);
-    if (m_isStatic) {
-        return m_staticPlugin.instance ? m_staticPlugin.instance() : nullptr;
+    if (m_isStatic && m_staticPlugin.has_value()) {
+        return m_staticPlugin->instance ? m_staticPlugin->instance() : nullptr;
     }
     return m_loader ? m_loader->instance() : nullptr;
 }
 
 QJsonObject KoJsonTrader::Plugin::metaData() const
 {
-    return m_isStatic ? m_staticPlugin.metaData() : (m_loader ? m_loader->metaData() : QJsonObject());
+    return (m_isStatic && m_staticPlugin.has_value()) ? m_staticPlugin->metaData()
+                                                      : (m_loader ? m_loader->metaData() : QJsonObject());
 }
 
 QString KoJsonTrader::Plugin::fileName() const
