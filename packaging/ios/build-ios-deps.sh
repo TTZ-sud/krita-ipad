@@ -394,6 +394,41 @@ if ! is_built "libunibreak"; then
     mark_built "libunibreak"
 fi
 
+if ! is_built "fribidi"; then
+    echo "[16b/28] Building FriBidi 1.0.16 (Meson static for libraqm text layout)..."
+    arc="$(fetch_tarball "https://github.com/fribidi/fribidi/releases/download/v1.0.16/fribidi-1.0.16.tar.xz")"
+    rm -rf "${DEPS_BUILD_ROOT}/fribidi" && mkdir -p "${DEPS_BUILD_ROOT}/fribidi/src"
+    tar -xf "${arc}" --strip-components=1 -C "${DEPS_BUILD_ROOT}/fribidi/src"
+    cat > "${DEPS_BUILD_ROOT}/fribidi/ios-cross.ini" <<EOF
+[binaries]
+c = '${IOS_CC}'
+cpp = '${IOS_CXX}'
+ar = '${IOS_AR}'
+ranlib = '${IOS_RANLIB}'
+pkg-config = 'pkg-config'
+
+[built-in options]
+c_args = ['-arch', 'arm64', '-isysroot', '${IOS_SDK_PATH}', '${MIN_VERSION_FLAG}', '-fPIC']
+c_link_args = ['-arch', 'arm64', '-isysroot', '${IOS_SDK_PATH}', '${MIN_VERSION_FLAG}']
+
+[host_machine]
+system = 'darwin'
+cpu_family = 'aarch64'
+cpu = 'arm64'
+endian = 'little'
+EOF
+    meson setup "${DEPS_BUILD_ROOT}/fribidi/bld" "${DEPS_BUILD_ROOT}/fribidi/src" \
+        --cross-file "${DEPS_BUILD_ROOT}/fribidi/ios-cross.ini" \
+        --prefix="${KRITA_IOS_DEPS_PREFIX}" \
+        --default-library=static \
+        --buildtype=release \
+        -Ddocs=false \
+        -Dbin=false \
+        -Dtests=false
+    ninja -C "${DEPS_BUILD_ROOT}/fribidi/bld" -j "${BUILD_JOBS}" install
+    mark_built "fribidi"
+fi
+
 if ! is_built "exiv2"; then
     echo "[17/22] Building Exiv2 0.28.8..."
     arc="$(fetch_tarball "https://github.com/Exiv2/exiv2/archive/refs/tags/v0.28.8.tar.gz")"

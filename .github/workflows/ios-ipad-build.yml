@@ -155,7 +155,8 @@ jobs:
           key: krita-ios-deps-${{ matrix.platform }}-qt${{ env.QT_VERSION }}-${{ hashFiles('packaging/ios/build-ios-deps.sh', 'packaging/ios/ios.toolchain.cmake', 'packaging/ios/patches/**') }}
 
       - name: Restore ccache for Krita C++ build
-        uses: actions/cache@v4
+        id: cache-ccache
+        uses: actions/cache/restore@v4
         with:
           path: .ccache
           key: krita-ios-ccache-${{ matrix.platform }}-${{ github.sha }}
@@ -164,6 +165,8 @@ jobs:
 
       - name: Configure Krita for iPadOS (${{ matrix.platform }})
         run: |
+          export PKG_CONFIG_PATH="${KRITA_IOS_DEPS_PREFIX}/lib/pkgconfig"
+          export PKG_CONFIG_LIBDIR="${KRITA_IOS_DEPS_PREFIX}/lib/pkgconfig"
           cmake -GNinja \
             -S "${GITHUB_WORKSPACE}" \
             -B "${GITHUB_WORKSPACE}/_build_${IOS_PLATFORM}" \
@@ -193,6 +196,13 @@ jobs:
             --target install \
             -j "$(sysctl -n hw.ncpu)"
           ccache -s
+
+      - name: Save ccache for Krita C++ build
+        if: always() && steps.cache-ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: krita-ios-ccache-${{ matrix.platform }}-${{ github.sha }}
 
       - name: Package iPadOS .ipa & .app bundle
         id: package
