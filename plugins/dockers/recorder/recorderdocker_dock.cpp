@@ -703,7 +703,7 @@ void RecorderDockerDock::onExportButtonClicked()
 
     KisDocument *document = d->canvas->imageView()->document();
 
-#ifndef Q_OS_ANDROID
+#if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
     exportSettings->videoFileName = QFileInfo(document->caption().trimmed()).completeBaseName();
 #endif
     exportSettings->inputDirectory = d->outputDirectory;
