@@ -259,6 +259,14 @@ if(HAVE_KCRASH)
 endif()
 
 if (IOS)
+    find_package(EXPAT QUIET)
+    if (TARGET EXPAT::EXPAT)
+        target_link_libraries(krita PRIVATE EXPAT::EXPAT)
+    else()
+        find_library(KRITA_IOS_EXPAT_LIB NAMES expat REQUIRED)
+        target_link_libraries(krita PRIVATE "${KRITA_IOS_EXPAT_LIB}")
+    endif()
+    target_link_libraries(krita PRIVATE iconv)
     set(KRITA_VERSION_NUMBER_STRING "${KRITA_STABLE_VERSION_MAJOR}.${KRITA_STABLE_VERSION_MINOR}.${KRITA_VERSION_RELEASE}")
     set_target_properties(krita PROPERTIES
         MACOSX_BUNDLE TRUE
