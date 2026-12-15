@@ -1,4 +1,6 @@
-add_subdirectory( tests )
+if (BUILD_TESTING)
+    add_subdirectory( tests )
+endif()
 
 set(KRITA_BRUSHHUD_STATIC_SOURCES 
     kis_brush_hud_properties_config.cpp

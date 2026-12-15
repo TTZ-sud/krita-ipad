@@ -27,6 +27,9 @@ endfunction()
 
 # modified version of ECMAddTests.cmake in cmake-extra-modules
 function(KRITA_ADD_UNIT_TEST)
+  if (NOT BUILD_TESTING)
+    return()
+  endif()
   set(options GUI BROKEN)
   # TARGET_NAME_VAR and TEST_NAME_VAR are undocumented args used by
   # kis_add_tests

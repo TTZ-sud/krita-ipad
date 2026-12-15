@@ -1,4 +1,6 @@
-add_subdirectory( tests )
+if (BUILD_TESTING)
+    add_subdirectory( tests )
+endif()
 
 set(kritalibbrush_LIB_SRCS
     kis_predefined_brush_factory.cpp
