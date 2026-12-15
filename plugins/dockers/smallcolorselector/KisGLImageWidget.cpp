@@ -16,6 +16,10 @@
 
 #include "KisGLImageF16.h"
 
+#ifndef GL_RGBA16F
+#define GL_RGBA16F 0x881A
+#endif
+
 namespace {
 inline void rectToVertices(QVector3D* vertices, const QRectF &rc)
 {

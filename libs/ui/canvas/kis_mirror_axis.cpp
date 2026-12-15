@@ -33,10 +33,12 @@
 #include "kis_floating_message.h"
 #include <KoColorDisplayRendererInterface.h>
 
-#ifdef Q_OS_MACOS
-    // HACK alert
-    // macOS.SDK openGL does not define GL_MULTISAMPLE_EXT
-    #define GL_MULTISAMPLE_EXT GL_MULTISAMPLE
+#ifndef GL_MULTISAMPLE_EXT
+    #ifdef GL_MULTISAMPLE
+        #define GL_MULTISAMPLE_EXT GL_MULTISAMPLE
+    #else
+        #define GL_MULTISAMPLE_EXT 0x809D
+    #endif
 #endif
 
 class KisMirrorAxis::Private
