@@ -10,6 +10,18 @@ if (ANDROID OR IOS)
     endif()
 endif()
 
+if (IOS)
+    # OpenGL ES headers lack desktop GL enum aliases used by the texture code.
+    add_definitions(
+        -DGL_RGBA16F_ARB=0x881A
+        -DGL_HALF_FLOAT_ARB=0x140B
+        -DGL_RGBA_FLOAT16_ATI=0x881A
+        -DGL_RGBA32F_ARB=0x8814
+        -DGL_RGBA_FLOAT32_ATI=0x8814
+        -DGL_RGBA16=0x805B
+    )
+endif()
+
 if (BUILD_TESTING)
     add_subdirectory( tests )
 endif()
