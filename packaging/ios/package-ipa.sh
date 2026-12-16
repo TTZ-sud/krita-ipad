@@ -30,6 +30,17 @@ mkdir -p "${PAYLOAD_DIR}"
 echo "==> Copying ${APP_SRC} -> ${APP_BUNDLE}"
 cp -R "${APP_SRC}" "${APP_BUNDLE}"
 
+# Verify no non-system dynamic libraries (@rpath / build-host dylibs) leaked into the static iOS binary
+if command -v otool >/dev/null 2>&1; then
+    echo "==> Verifying dynamic library dependencies of Krita.app/krita..."
+    NON_SYS_DYLIBS="$(otool -L "${APP_BUNDLE}/krita" | tail -n +2 | awk '{print $1}' | grep -vE '^(/System/Library/|/usr/lib/)' || true)"
+    if [[ -n "${NON_SYS_DYLIBS}" ]]; then
+        echo "ERROR: Krita binary links against non-system dynamic libraries that are not bundled in Krita.app:" >&2
+        echo "${NON_SYS_DYLIBS}" >&2
+        exit 1
+    fi
+fi
+
 # Bundle Krita runtime assets (brushes, ICC color profiles, shaders, presets, actions, fonts.conf, locales)
 if [[ -d "${INSTALL_PREFIX}/share" ]]; then
     echo "==> Embedding share/ resources into Krita.app/share/"

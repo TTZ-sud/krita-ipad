@@ -256,13 +256,14 @@ if ! is_built "libintl-lite"; then
     mark_built "libintl-lite"
 fi
 
-if ! is_built "libpng"; then
-    echo "[11/22] Building libpng 1.6.44 (ARM64 NEON)..."
+if [[ -d "${KRITA_IOS_DEPS_PREFIX}/lib/png.framework" ]] || ! is_built "libpng"; then
+    echo "[11/22] Building libpng 1.6.44 (ARM64 NEON, static only)..."
+    rm -rf "${KRITA_IOS_DEPS_PREFIX}/lib/png.framework"
     arc="$(fetch_tarball "https://downloads.sourceforge.net/project/libpng/libpng16/1.6.44/libpng-1.6.44.tar.xz")"
     rm -rf "${DEPS_BUILD_ROOT}/libpng" && mkdir -p "${DEPS_BUILD_ROOT}/libpng/src"
     tar -xf "${arc}" --strip-components=1 -C "${DEPS_BUILD_ROOT}/libpng/src"
     cmake "${COMMON_CMAKE_IOS_ARGS[@]}" -S "${DEPS_BUILD_ROOT}/libpng/src" -B "${DEPS_BUILD_ROOT}/libpng/bld" \
-        -DPNG_SHARED=OFF -DPNG_STATIC=ON -DPNG_TESTS=OFF -DPNG_TOOLS=OFF -DPNG_ARM_NEON=on
+        -DPNG_SHARED=OFF -DPNG_FRAMEWORK=OFF -DPNG_STATIC=ON -DPNG_TESTS=OFF -DPNG_TOOLS=OFF -DPNG_ARM_NEON=on
     cmake --build "${DEPS_BUILD_ROOT}/libpng/bld" -j "${BUILD_JOBS}" --target install
     mark_built "libpng"
 fi
@@ -552,8 +553,9 @@ if ! is_built "json-c"; then
     mark_built "json-c"
 fi
 
-if ! is_built "libmypaint"; then
-    echo "[25/28] Building LibMyPaint 1.6.1 (MyPaint brush engine)..."
+if [[ -f "${KRITA_IOS_DEPS_PREFIX}/lib/libmypaint.dylib" ]] || ! is_built "libmypaint"; then
+    echo "[25/28] Building LibMyPaint 1.6.1 (MyPaint brush engine, static)..."
+    rm -f "${KRITA_IOS_DEPS_PREFIX}/lib/libmypaint"*.dylib
     arc="$(fetch_tarball "https://github.com/mypaint/libmypaint/releases/download/v1.6.1/libmypaint-1.6.1.tar.xz")"
     rm -rf "${DEPS_BUILD_ROOT}/mypaint" && mkdir -p "${DEPS_BUILD_ROOT}/mypaint/src"
     tar -xf "${arc}" --strip-components=1 -C "${DEPS_BUILD_ROOT}/mypaint/src"
@@ -561,6 +563,8 @@ if ! is_built "libmypaint"; then
     for p in "${PATCHES_DIR}/mypaint/"*.patch; do
         [[ -f "${p}" ]] && patch -p1 < "${p}"
     done
+    # Upstream CMake patch hardcodes SHARED; build static for iOS/iPadOS.
+    sed -i '' 's/add_library(mypaint SHARED/add_library(mypaint STATIC/' CMakeLists.txt
     popd >/dev/null
     cmake "${COMMON_CMAKE_IOS_ARGS[@]}" -S "${DEPS_BUILD_ROOT}/mypaint/src" -B "${DEPS_BUILD_ROOT}/mypaint/bld" \
         -DCMAKE_POLICY_VERSION_MINIMUM=3.5
