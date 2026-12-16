@@ -912,6 +912,18 @@ KisOpenGL::RendererConfig KisOpenGL::selectSurfaceConfig(KisOpenGL::OpenGLRender
                                                          KisConfig::CanvasSurfaceBitDepthMode preferredCanvasSurfaceBitMode,
                                                          bool enableDebug)
 {
+#ifdef Q_OS_IOS
+    Q_UNUSED(preferredRenderer);
+    Q_UNUSED(preferredRootSurfaceFormat);
+    Q_UNUSED(preferredCanvasSurfaceBitMode);
+    // On iOS/iPadOS, QIOSIntegration cannot be torn down and recreated via temporary
+    // QGuiApplication instances in KisOpenGLModeProber::probeFormat(). iPadOS always
+    // uses OpenGL ES 3.0; return the direct OpenGL ES surface config without probing.
+    return generateSurfaceConfig(KisOpenGL::RendererOpenGLES,
+                                 {KisSurfaceColorSpaceWrapper::DefaultColorSpace, 8},
+                                 enableDebug,
+                                 true);
+#endif
     QVector<KLocalizedString> warningMessages;
 
     using Info = boost::optional<KisOpenGLModeProber::Result>;

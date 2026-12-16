@@ -40,6 +40,7 @@
 #include <KisApplication.h>
 #include <KisMainWindow.h>
 #include <KisSupportedArchitectures.h>
+#include <KisStaticInitializer.h>
 #include <KisUsageLogger.h>
 #include <KoConfig.h>
 #include <KoResourcePaths.h>
@@ -722,6 +723,12 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
 #endif
 
     KLocalizedString::setApplicationDomain("krita");
+
+#ifdef Q_OS_IOS
+    // Run static initializers deferred from pre-main() static plugin construction
+    // now that QApplication, KLocalizedString, and all static KoID globals are ready.
+    kisRunDeferredStaticInitializers();
+#endif
 
     dbgLocale << "Available translations" << KLocalizedString::availableApplicationTranslations();
     dbgLocale << "Available domain translations" << KLocalizedString::availableDomainTranslations("krita");
