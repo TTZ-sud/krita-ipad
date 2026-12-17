@@ -11,6 +11,27 @@
 #include <QWidget>
 #include <QWindow>
 
+namespace {
+class IOSObserverCleanup : public QObject
+{
+public:
+    IOSObserverCleanup(void *retainedToken, QObject *parent)
+        : QObject(parent)
+        , m_retainedToken(retainedToken)
+    {}
+    ~IOSObserverCleanup() override
+    {
+        if (m_retainedToken) {
+            id obs = (__bridge_transfer id)m_retainedToken;
+            [[NSNotificationCenter defaultCenter] removeObserver:obs];
+            m_retainedToken = nullptr;
+        }
+    }
+private:
+    void *m_retainedToken {nullptr};
+};
+} // namespace
+
 namespace KisIOSWindowHelper {
 
 QRect currentWindowSceneBounds()
@@ -86,10 +107,7 @@ void installSceneGeometryObserver(QWidget *mainWindow, std::function<void(const 
             });
         }];
         void *retainedToken = (__bridge_retained void *)token;
-        QObject::connect(mainWindow, &QObject::destroyed, [retainedToken]() {
-            id obs = (__bridge_transfer id)retainedToken;
-            [[NSNotificationCenter defaultCenter] removeObserver:obs];
-        });
+        new IOSObserverCleanup(retainedToken, mainWindow);
     }
 
     // Post-launch settle passes to catch asynchronous iPadOS 26 windowing commits
