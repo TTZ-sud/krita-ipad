@@ -761,10 +761,6 @@ KisMainWindow::KisMainWindow(QUuid uuid)
     };
     fitToIPadScreen();
     if (QScreen *scr = QGuiApplication::primaryScreen()) {
-        scr->setOrientationUpdateMask(Qt::LandscapeOrientation |
-                                      Qt::InvertedLandscapeOrientation |
-                                      Qt::PortraitOrientation |
-                                      Qt::InvertedPortraitOrientation);
         connect(scr, &QScreen::availableGeometryChanged, this, [fitToIPadScreen](const QRect &) {
             fitToIPadScreen();
         });
