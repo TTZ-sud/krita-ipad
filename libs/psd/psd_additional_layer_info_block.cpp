@@ -153,22 +153,15 @@ void PsdAdditionalLayerInfoBlock::readImpl(QIODevice &io)
             // Pattern Fill
             fillConfig = KisAslReader::readFillLayer(io, byteOrder);
             fillType = psd_fill_pattern;
-        } else if (key == "brit") {
-        } else if (key == "levl") {
-        } else if (key == "curv") {
-        } else if (key == "expA") {
-        } else if (key == "vibA") {
-        } else if (key == "hue") {
-        } else if (key == "hue2") {
-        } else if (key == "blnc") {
-        } else if (key == "blwh") {
-        } else if (key == "phfl") {
-        } else if (key == "mixr") {
-        } else if (key == "clrL") {
-        } else if (key == "nvrt") {
-        } else if (key == "post") {
-        } else if (key == "thrs") {
-        } else if (key == "selc") {
+        } else if (key == "brit" || key == "levl" || key == "curv" || key == "expA" ||
+                   key == "vibA" || key == "hue"  || key == "hue2" || key == "blnc" ||
+                   key == "blwh" || key == "phfl" || key == "mixr" || key == "clrL" ||
+                   key == "nvrt" || key == "post" || key == "thrs" || key == "selc" ||
+                   key == "grdm") {
+            adjustmentKey = key;
+            if (blockSize > 0 && blockSize <= 4 * 1024 * 1024) {
+                adjustmentData = io.read(blockSize);
+            }
         } else if (key == "lrFX") {
             // deprecated! use lfx2 instead!
         } else if (key == "tySh") {

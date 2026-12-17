@@ -31,6 +31,12 @@
 #include <kis_annotation.h>
 #include <kis_types.h>
 #include <kis_paint_layer.h>
+#include <kis_adjustment_layer.h>
+#include <filter/kis_filter.h>
+#include <filter/kis_filter_configuration.h>
+#include <filter/kis_filter_registry.h>
+#include <KisGlobalResourcesInterface.h>
+#include <QtEndian>
 #include <KisDocument.h>
 #include <kis_image.h>
 #include <kis_group_layer.h>
@@ -543,12 +549,116 @@ KisImportExportErrorCode PSDLoader::decode(QIODevice &io)
                 }
                 textLayer->addShape(shape);
                 layer = textLayer;
+            } else if (!layerRecord->infoBlocks.adjustmentKey.isEmpty()) {
+                // Map Photoshop Adjustment Layers onto native non-destructive Krita Filter Layers
+                const QString &adjKey = layerRecord->infoBlocks.adjustmentKey;
+                const QByteArray &adjBytes = layerRecord->infoBlocks.adjustmentData;
+                auto readBE16 = [&](int offset) -> qint16 {
+                    if (offset < 0 || offset + 2 > adjBytes.size()) return 0;
+                    return qFromBigEndian<qint16>(reinterpret_cast<const uchar *>(adjBytes.constData() + offset));
+                };
+                auto readBEU16 = [&](int offset) -> quint16 {
+                    if (offset < 0 || offset + 2 > adjBytes.size()) return 0;
+                    return qFromBigEndian<quint16>(reinterpret_cast<const uchar *>(adjBytes.constData() + offset));
+                };
+
+                KisFilterConfigurationSP filterCfg;
+                auto makeCfg = [&](const QString &filterId) -> KisFilterConfigurationSP {
+                    KisFilterSP f = KisFilterRegistry::instance()->get(filterId);
+                    return f ? f->defaultConfiguration(KisGlobalResourcesInterface::instance()) : KisFilterConfigurationSP();
+                };
+
+                if (adjKey == QLatin1String("nvrt")) {
+                    filterCfg = makeCfg(QStringLiteral("invert"));
+                } else if (adjKey == QLatin1String("thrs")) {
+                    filterCfg = makeCfg(QStringLiteral("threshold"));
+                    if (filterCfg && adjBytes.size() >= 2) {
+                        filterCfg->setProperty(QStringLiteral("threshold"), qBound(1, static_cast<int>(readBEU16(0)), 255));
+                    }
+                } else if (adjKey == QLatin1String("post")) {
+                    filterCfg = makeCfg(QStringLiteral("posterize"));
+                    if (filterCfg && adjBytes.size() >= 2) {
+                        filterCfg->setProperty(QStringLiteral("steps"), qBound(2, static_cast<int>(readBEU16(0)), 128));
+                    }
+                } else if (adjKey == QLatin1String("blwh")) {
+                    filterCfg = makeCfg(QStringLiteral("desaturate"));
+                    if (filterCfg) {
+                        filterCfg->setProperty(QStringLiteral("type"), 0);
+                    }
+                } else if (adjKey == QLatin1String("hue2") || adjKey == QLatin1String("hue")) {
+                    filterCfg = makeCfg(QStringLiteral("hsvadjustment"));
+                    if (filterCfg && adjBytes.size() >= 10) {
+                        const bool colorize = (adjBytes[2] != 0);
+                        const int masterH = qBound(-180, static_cast<int>(readBE16(4)), 180);
+                        const int masterS = qBound(-100, static_cast<int>(readBE16(6)), 100);
+                        const int masterL = qBound(-100, static_cast<int>(readBE16(8)), 100);
+                        filterCfg->setProperty(QStringLiteral("colorize"), colorize);
+                        filterCfg->setProperty(QStringLiteral("h"), masterH);
+                        filterCfg->setProperty(QStringLiteral("s"), masterS);
+                        filterCfg->setProperty(QStringLiteral("v"), masterL);
+                    }
+                } else if (adjKey == QLatin1String("blnc")) {
+                    filterCfg = makeCfg(QStringLiteral("colorbalance"));
+                    if (filterCfg && adjBytes.size() >= 19) {
+                        filterCfg->setProperty(QStringLiteral("cyan_red_shadows"), qBound(-100, static_cast<int>(readBE16(0)), 100));
+                        filterCfg->setProperty(QStringLiteral("magenta_green_shadows"), qBound(-100, static_cast<int>(readBE16(2)), 100));
+                        filterCfg->setProperty(QStringLiteral("yellow_blue_shadows"), qBound(-100, static_cast<int>(readBE16(4)), 100));
+                        filterCfg->setProperty(QStringLiteral("cyan_red_midtones"), qBound(-100, static_cast<int>(readBE16(6)), 100));
+                        filterCfg->setProperty(QStringLiteral("magenta_green_midtones"), qBound(-100, static_cast<int>(readBE16(8)), 100));
+                        filterCfg->setProperty(QStringLiteral("yellow_blue_midtones"), qBound(-100, static_cast<int>(readBE16(10)), 100));
+                        filterCfg->setProperty(QStringLiteral("cyan_red_highlights"), qBound(-100, static_cast<int>(readBE16(12)), 100));
+                        filterCfg->setProperty(QStringLiteral("magenta_green_highlights"), qBound(-100, static_cast<int>(readBE16(14)), 100));
+                        filterCfg->setProperty(QStringLiteral("yellow_blue_highlights"), qBound(-100, static_cast<int>(readBE16(16)), 100));
+                        filterCfg->setProperty(QStringLiteral("preserve_luminosity"), adjBytes[18] != 0);
+                    }
+                } else if (adjKey == QLatin1String("levl")) {
+                    filterCfg = makeCfg(QStringLiteral("levels"));
+                    if (filterCfg && adjBytes.size() >= 12) {
+                        // Version (2 bytes), then composite RGB record: inFloor, inCeil, outFloor, outCeil, gamma*100
+                        const int inBlack = qBound(0, static_cast<int>(readBEU16(2)), 255);
+                        const int inWhite = qBound(0, static_cast<int>(readBEU16(4)), 255);
+                        const int outBlack = qBound(0, static_cast<int>(readBEU16(6)), 255);
+                        const int outWhite = qBound(0, static_cast<int>(readBEU16(8)), 255);
+                        const double gamma = qBound(0.1, readBEU16(10) / 100.0, 9.99);
+                        filterCfg->setProperty(QStringLiteral("blackvalue"), inBlack);
+                        filterCfg->setProperty(QStringLiteral("whitevalue"), inWhite);
+                        filterCfg->setProperty(QStringLiteral("outblackvalue"), outBlack);
+                        filterCfg->setProperty(QStringLiteral("outwhitevalue"), outWhite);
+                        filterCfg->setProperty(QStringLiteral("gammavalue"), gamma);
+                    }
+                } else if (adjKey == QLatin1String("mixr")) {
+                    if (adjBytes.size() >= 4 && readBEU16(2) != 0) {
+                        filterCfg = makeCfg(QStringLiteral("desaturate"));
+                    }
+                } else if (adjKey == QLatin1String("brit") || adjKey == QLatin1String("curv") ||
+                           adjKey == QLatin1String("expA")) {
+                    filterCfg = makeCfg(QStringLiteral("perchannel"));
+                } else if (adjKey == QLatin1String("vibA")) {
+                    filterCfg = makeCfg(QStringLiteral("hsvadjustment"));
+                } else if (adjKey == QLatin1String("phfl") || adjKey == QLatin1String("selc")) {
+                    filterCfg = makeCfg(QStringLiteral("colorbalance"));
+                } else if (adjKey == QLatin1String("grdm")) {
+                    filterCfg = makeCfg(QStringLiteral("gradientmap"));
+                }
+
+                if (filterCfg) {
+                    KisAdjustmentLayerSP adjLayer = new KisAdjustmentLayer(
+                        m_image, layerRecord->layerName, filterCfg->cloneWithResourcesSnapshot(), nullptr);
+                    adjLayer->setOpacity(layerRecord->opacity);
+                    layer = adjLayer;
+                } else {
+                    layer = new KisPaintLayer(m_image, layerRecord->layerName, layerRecord->opacity);
+                    layerRecord->readPixelData(io, layer->paintDevice());
+                }
             } else {
                 layer = new KisPaintLayer(m_image, layerRecord->layerName, layerRecord->opacity);
                 if (!layerRecord->readPixelData(io, layer->paintDevice())) {
                     dbgFile << "failed reading channels for layer: " << layerRecord->layerName << layerRecord->error;
                     return ImportExportCodes::FileFormatIncorrect;
                 }
+            }
+            if (layerRecord->clipping != 0) {
+                layer->disableAlphaChannel(true);
             }
             layer->setCompositeOpId(psd_blendmode_to_composite_op(layerRecord->blendModeKey, layerRecord->saiBlendMode));
 

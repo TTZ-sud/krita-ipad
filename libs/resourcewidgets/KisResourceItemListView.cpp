@@ -7,6 +7,7 @@
 #include "KisResourceItemListView.h"
 
 #include <QEvent>
+#include <QMouseEvent>
 #include <QScroller>
 #include <QScrollBar>
 #include <QHelpEvent>
@@ -26,6 +27,11 @@ struct  Q_DECL_HIDDEN KisResourceItemListView::Private
     QString prev_scrollbar_style;
 
     QSize requestedItemSize = QSize(56, 56);
+#ifdef Q_OS_IOS
+    QPointF tapPressPos;
+    bool tapTracking {false};
+    bool tapExceededSlop {false};
+#endif
 };
 
 KisResourceItemListView::KisResourceItemListView(QWidget *parent)
@@ -36,6 +42,8 @@ KisResourceItemListView::KisResourceItemListView(QWidget *parent)
     setContextMenuPolicy(Qt::DefaultContextMenu);   
     setResizeMode(QListView::Adjust);
     setUniformItemSizes(true);
+    setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
 
     // Default configuration
     setViewMode(QListView::IconMode);
@@ -43,6 +51,8 @@ KisResourceItemListView::KisResourceItemListView(QWidget *parent)
     setIconSize(QSize(56, 56));
     setResizeMode(QListView::Adjust);
     setUniformItemSizes(true);
+    setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
 
     m_d->scroller = KisKineticScroller::createPreconfiguredScroller(this);
     if (m_d->scroller) {
@@ -173,6 +183,22 @@ void KisResourceItemListView::selectionChanged(const QItemSelection &selected, c
 
 QItemSelectionModel::SelectionFlags KisResourceItemListView::selectionCommand(const QModelIndex &index, const QEvent *event) const
 {
+#ifdef Q_OS_IOS
+    // Never select on touch-down or drag; only allow deliberate tap release within touch slop
+    if (event) {
+        const QEvent::Type t = event->type();
+        if (t == QEvent::MouseButtonPress || t == QEvent::MouseMove) {
+            return QItemSelectionModel::NoUpdate;
+        }
+        if (t == QEvent::MouseButtonRelease) {
+            if (m_d->tapExceededSlop ||
+                (m_d->scroller && m_d->scroller->state() != QScroller::Inactive)) {
+                return QItemSelectionModel::NoUpdate;
+            }
+            return QItemSelectionModel::ClearAndSelect;
+        }
+    }
+#endif
     QItemSelectionModel::SelectionFlags cmd = QListView::selectionCommand(index, event);
 
     // avoid deselecting the current item by Ctrl-clicking in single selection mode
@@ -194,6 +220,26 @@ void KisResourceItemListView::contextMenuEvent(QContextMenuEvent *event)
 bool KisResourceItemListView::viewportEvent(QEvent *event)
 {
     if (!model()) return true;
+
+#ifdef Q_OS_IOS
+    if (event->type() == QEvent::MouseButtonPress) {
+        QMouseEvent *me = static_cast<QMouseEvent *>(event);
+        m_d->tapPressPos = me->position();
+        m_d->tapTracking = true;
+        m_d->tapExceededSlop = false;
+    } else if (event->type() == QEvent::MouseMove && m_d->tapTracking) {
+        QMouseEvent *me = static_cast<QMouseEvent *>(event);
+        if ((me->position() - m_d->tapPressPos).manhattanLength() > 12.0) {
+            m_d->tapExceededSlop = true;
+        }
+    } else if (event->type() == QEvent::MouseButtonRelease) {
+        m_d->tapTracking = false;
+        if (m_d->tapExceededSlop) {
+            // Suppress accidental click/selection when finishing a scroll drag
+            return true;
+        }
+    }
+#endif
 
     if (event->type() == QEvent::ToolTip) {
         QHelpEvent *he = static_cast<QHelpEvent *>(event);

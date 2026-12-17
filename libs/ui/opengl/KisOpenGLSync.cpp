@@ -5,6 +5,9 @@
  */
 
 #include "KisOpenGLSync.h"
+#ifdef Q_OS_IOS
+#include <OpenGLES/ES3/gl.h>
+#endif
 
 namespace Sync {
     //For checking sync status
@@ -51,6 +54,13 @@ namespace Sync {
             k_glDeleteSync = (kis_glDeleteSync)ctx->getProcAddress("glDeleteSyncARB");
 #endif
             k_glClientWaitSync = (kis_glClientWaitSync)ctx->getProcAddress("glClientWaitSync");
+        }
+#elif defined(Q_OS_IOS)
+        if (KisOpenGL::supportsFenceSync()) {
+            k_glFenceSync      = &glFenceSync;
+            k_glGetSynciv      = &glGetSynciv;
+            k_glDeleteSync     = &glDeleteSync;
+            k_glClientWaitSync = &glClientWaitSync;
         }
 #elif defined Q_OS_LINUX || defined Q_OS_MACOS
         if (KisOpenGL::supportsFenceSync()) {

@@ -48,6 +48,10 @@
 #include <QScrollArea>
 #include <QActionGroup>
 #include <QSettings>
+#ifdef Q_OS_IOS
+#include "KisIOSWindowHelper.h"
+#include <QWindow>
+#endif
 
 #include <kactioncollection.h>
 #include <kactionmenu.h>
@@ -750,19 +754,38 @@ KisMainWindow::KisMainWindow(QUuid uuid)
     setTabPosition(Qt::RightDockWidgetArea, QTabWidget::North);
     setTabPosition(Qt::LeftDockWidgetArea, QTabWidget::North);
 
-    // Full-screen iPad window fit + automatic Split View / orientation adaptation
-    auto fitToIPadScreen = [this]() {
-        if (QScreen *scr = QGuiApplication::primaryScreen()) {
-            const QRect avail = scr->availableGeometry();
-            if (avail.isValid() && avail.width() > 200 && avail.height() > 200) {
+    // Full-screen iPad window fit + automatic iPadOS 26 UIWindowScene / Split View / Stage Manager adaptation
+    auto fitToIPadScreen = [this](const QRect &explicitBounds = QRect()) {
+        QRect avail = explicitBounds;
+        if (!avail.isValid() || avail.width() <= 200 || avail.height() <= 200) {
+            avail = KisIOSWindowHelper::currentWindowSceneBounds();
+        }
+        if (!avail.isValid() || avail.width() <= 200 || avail.height() <= 200) {
+            if (QScreen *scr = QGuiApplication::primaryScreen()) {
+                avail = scr->availableGeometry();
+            }
+        }
+        if (avail.isValid() && avail.width() > 200 && avail.height() > 200) {
+            if (geometry() != avail) {
                 setGeometry(avail);
+                if (QWindow *wh = windowHandle()) {
+                    wh->setGeometry(avail);
+                }
+                if (layout()) {
+                    layout()->invalidate();
+                    layout()->activate();
+                }
+                updateGeometry();
             }
         }
     };
     fitToIPadScreen();
+    KisIOSWindowHelper::installSceneGeometryObserver(this, [fitToIPadScreen](const QRect &r) {
+        fitToIPadScreen(r);
+    });
     if (QScreen *scr = QGuiApplication::primaryScreen()) {
-        connect(scr, &QScreen::availableGeometryChanged, this, [fitToIPadScreen](const QRect &) {
-            fitToIPadScreen();
+        connect(scr, &QScreen::availableGeometryChanged, this, [fitToIPadScreen](const QRect &r) {
+            fitToIPadScreen(r);
         });
         connect(scr, &QScreen::orientationChanged, this, [fitToIPadScreen](Qt::ScreenOrientation) {
             fitToIPadScreen();
@@ -916,6 +939,93 @@ KisMainWindow::KisMainWindow(QUuid uuid)
                         i18n("UI Scale set to %1%. Close and reopen Krita to apply the new scale.",
                              qRound(val * 100.0)));
                 });
+            }
+
+            ipadMenu->addSeparator();
+
+            // Easy one-tap Panel Width presets for touch/Apple Pencil ergonomics
+            QMenu *panelSizeMenu = ipadMenu->addMenu(i18n("Panel Width"));
+            auto applyPanelWidthPreset = [this](int brushW, int layersW, int colorW, bool hideSidePanels) {
+                QDockWidget *presetsDock = findChild<QDockWidget *>(QStringLiteral("PresetDocker"));
+                QDockWidget *refDock = findChild<QDockWidget *>(QStringLiteral("ReferenceBoardDocker"));
+                QDockWidget *layersDock = findChild<QDockWidget *>(QStringLiteral("KisLayerBox"));
+                QDockWidget *colorDock = findChild<QDockWidget *>(QStringLiteral("ColorSelectorNg"));
+                QDockWidget *toolOptDock = findChild<QDockWidget *>(QStringLiteral("sharedtooldocker"));
+                const QList<QDockWidget *> sideDocks = {presetsDock, refDock, layersDock, colorDock, toolOptDock};
+                if (hideSidePanels) {
+                    for (QDockWidget *d : sideDocks) {
+                        if (d) d->setVisible(false);
+                    }
+                    return;
+                }
+                for (QDockWidget *d : sideDocks) {
+                    if (d) d->setVisible(true);
+                }
+                if (presetsDock) {
+                    resizeDocks({presetsDock}, {brushW}, Qt::Horizontal);
+                }
+                if (layersDock && colorDock) {
+                    resizeDocks({layersDock, colorDock}, {layersW, colorW}, Qt::Horizontal);
+                } else if (colorDock) {
+                    resizeDocks({colorDock}, {colorW}, Qt::Horizontal);
+                }
+            };
+            connect(panelSizeMenu->addAction(i18n("Compact Panels (Max Canvas)")), &QAction::triggered, this, [applyPanelWidthPreset]() {
+                applyPanelWidthPreset(145, 150, 165, false);
+            });
+            connect(panelSizeMenu->addAction(i18n("Balanced Panels (Default)")), &QAction::triggered, this, [applyPanelWidthPreset]() {
+                applyPanelWidthPreset(180, 185, 200, false);
+            });
+            connect(panelSizeMenu->addAction(i18n("Wide Panels (Easy Touch)")), &QAction::triggered, this, [applyPanelWidthPreset]() {
+                applyPanelWidthPreset(230, 235, 250, false);
+            });
+            panelSizeMenu->addSeparator();
+            connect(panelSizeMenu->addAction(i18n("Hide Side Panels (Canvas Focus)")), &QAction::triggered, this, [applyPanelWidthPreset]() {
+                applyPanelWidthPreset(0, 0, 0, true);
+            });
+
+            // Modernize UI toggle (clean, restrained professional studio palette — switchable back anytime)
+            QAction *modernUiAct = ipadMenu->addAction(i18n("Modernize UI (Clean Studio Style)"));
+            modernUiAct->setCheckable(true);
+            modernUiAct->setChecked(displayRc.value(QStringLiteral("iPadModernizeUI"), false).toBool());
+            connect(modernUiAct, &QAction::toggled, this, [configPath](bool enabled) {
+                QSettings rc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+                rc.setValue(QStringLiteral("iPadModernizeUI"), enabled);
+                rc.sync();
+                const QString baseTouchQss = QStringLiteral(
+                    "QMainWindow::separator { width: 14px; height: 14px; background: #26262a; border: 1px solid #35353b; }"
+                    "QMainWindow::separator:hover { background: #4a9eff; }"
+                    "QTabBar::tab { min-height: 30px; padding: 4px 12px; }"
+                    "QMenu::item { padding: 8px 26px 8px 14px; }"
+                    "QMenuBar::item { padding: 7px 12px; }"
+                    "QDockWidget::title { padding: 6px 10px; }"
+                );
+                if (enabled) {
+                    qApp->setStyleSheet(baseTouchQss + QStringLiteral(
+                        "QMainWindow, QDialog { background-color: #1e1e21; color: #e2e2e6; }"
+                        "QMenuBar { background-color: #18181b; color: #dcdce0; border-bottom: 1px solid #2c2c31; }"
+                        "QMenuBar::item:selected { background-color: #2c2c32; border-radius: 4px; }"
+                        "QMenu { background-color: #222226; color: #e2e2e6; border: 1px solid #38383f; padding: 4px; }"
+                        "QMenu::item:selected { background-color: #36363e; border-radius: 4px; }"
+                        "QToolBar { background-color: #1c1c1f; border: none; border-bottom: 1px solid #2b2b30; spacing: 4px; padding: 2px 4px; }"
+                        "QDockWidget { color: #d8d8de; titlebar-close-icon: none; }"
+                        "QDockWidget::title { background-color: #232327; border-bottom: 1px solid #2e2e34; font-weight: 500; }"
+                        "QTabBar::tab { background-color: #202024; color: #a6a6b0; border: none; border-bottom: 2px solid transparent; margin-right: 2px; }"
+                        "QTabBar::tab:selected { background-color: #28282d; color: #f0f0f4; border-bottom: 2px solid #d0d0d8; }"
+                        "QPushButton, QToolButton { background-color: #2a2a30; color: #e4e4e8; border: 1px solid #3a3a42; border-radius: 4px; padding: 5px 10px; min-height: 24px; }"
+                        "QPushButton:hover, QToolButton:hover { background-color: #34343c; border-color: #4c4c56; }"
+                        "QPushButton:checked, QToolButton:checked { background-color: #3f3f49; border-color: #8a8a96; color: #ffffff; }"
+                        "QSlider::groove:horizontal { height: 4px; background: #36363d; border-radius: 2px; }"
+                        "QSlider::handle:horizontal { width: 18px; height: 18px; margin: -7px 0; background: #d6d6dc; border: 1px solid #18181b; border-radius: 9px; }"
+                        "QScrollBar:vertical { background: #1c1c1f; width: 10px; margin: 0; }"
+                        "QScrollBar::handle:vertical { background: #3c3c44; min-height: 28px; border-radius: 5px; }"
+                    ));
+                } else {
+                    qApp->setStyleSheet(baseTouchQss);
+                }
+            });
+            if (modernUiAct->isChecked()) {
+                modernUiAct->toggled(true);
             }
 
             ipadMenu->addSeparator();

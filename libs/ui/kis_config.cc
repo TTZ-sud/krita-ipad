@@ -1110,7 +1110,14 @@ QString KisConfig::widgetStyle(bool defaultValue)
 
 bool KisConfig::useOpenGLTextureBuffer(bool defaultValue) const
 {
-    return (defaultValue ? true : m_cfg.readEntry("useOpenGLTextureBuffer", true));
+#ifdef Q_OS_IOS
+    // On Apple unified-memory GPUs (iPadOS OpenGL ES 3.0), PBO map/unmap incurs extra
+    // driver shadow copies and stalls per dirty tile; direct glTexSubImage2D is faster.
+    constexpr bool kDefaultTexBuffer = false;
+#else
+    constexpr bool kDefaultTexBuffer = true;
+#endif
+    return (defaultValue ? kDefaultTexBuffer : m_cfg.readEntry("useOpenGLTextureBuffer", kDefaultTexBuffer));
 }
 
 void KisConfig::setUseOpenGLTextureBuffer(bool useBuffer)

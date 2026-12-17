@@ -30,6 +30,8 @@ public Q_SLOTS:
 private Q_SLOTS:
     void slotImportAbrAsPresets();
     void slotQuickBrushControlChanged();
+    void slotDuplicateActivePreset();
+    void slotSaveActivePreset();
     void syncQuickBrushControls();
 private:
     QPointer<KisCanvas2> m_canvas;
@@ -38,8 +40,15 @@ private:
     QCheckBox *m_chkPressureSize {nullptr};
     QCheckBox *m_chkPressureOpacity {nullptr};
     QCheckBox *m_chkPressureFlow {nullptr};
+    QCheckBox *m_chkTiltAngle {nullptr};
     QSlider *m_sliderSpacing {nullptr};
     QLabel *m_lblSpacingVal {nullptr};
+    QSlider *m_sliderRoundness {nullptr};
+    QLabel *m_lblRoundnessVal {nullptr};
+    QSlider *m_sliderAngle {nullptr};
+    QLabel *m_lblAngleVal {nullptr};
+    QSlider *m_sliderScatter {nullptr};
+    QLabel *m_lblScatterVal {nullptr};
     bool m_syncingQuickControls {false};
 };
 

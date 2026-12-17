@@ -90,10 +90,17 @@ QScroller* KisKineticScroller::createPreconfiguredScroller(QAbstractScrollArea *
         QAbstractItemView *itemView = qobject_cast<QAbstractItemView *>(scrollArea);
         if (itemView) {
             itemView->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+            itemView->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
         }
 
+#ifdef Q_OS_IOS
+        QWidget *targetWidget = scrollArea->viewport() ? scrollArea->viewport() : static_cast<QWidget *>(scrollArea);
+        QScroller *scroller = QScroller::scroller(targetWidget);
+        QScroller::grabGesture(targetWidget, gestureType);
+#else
         QScroller *scroller = QScroller::scroller(scrollArea);
         QScroller::grabGesture(scrollArea, gestureType);
+#endif
 
         QScrollerProperties properties;
 
@@ -118,6 +125,23 @@ QScroller* KisKineticScroller::createPreconfiguredScroller(QAbstractScrollArea *
             mousePressEventDelay = maxDelay;
         }
 
+#ifdef Q_OS_IOS
+        // Tuned for smooth native iPadOS inertial scrolling without fighting taps
+        properties.setScrollMetric(QScrollerProperties::DragStartDistance, 0.004);
+        properties.setScrollMetric(QScrollerProperties::DragVelocitySmoothingFactor, 0.25);
+        properties.setScrollMetric(QScrollerProperties::DecelerationFactor, 0.16);
+        properties.setScrollMetric(QScrollerProperties::MinimumVelocity, 0.02);
+        properties.setScrollMetric(QScrollerProperties::AxisLockThreshold, 0.75);
+        properties.setScrollMetric(QScrollerProperties::MaximumClickThroughVelocity, 0.0);
+        properties.setScrollMetric(QScrollerProperties::MousePressEventDelay, 0.08);
+        properties.setScrollMetric(QScrollerProperties::AcceleratingFlickSpeedupFactor, 1.35);
+
+        properties.setScrollMetric(QScrollerProperties::VerticalOvershootPolicy, QScrollerProperties::OvershootAlwaysOn);
+        properties.setScrollMetric(QScrollerProperties::OvershootDragResistanceFactor, 0.35);
+        properties.setScrollMetric(QScrollerProperties::OvershootDragDistanceFactor, 0.20);
+        properties.setScrollMetric(QScrollerProperties::OvershootScrollDistanceFactor, 0.15);
+        properties.setScrollMetric(QScrollerProperties::OvershootScrollTime, 0.35);
+#else
         properties.setScrollMetric(QScrollerProperties::DragStartDistance, resistance * resistanceCoefficient * mm);
         properties.setScrollMetric(QScrollerProperties::DragVelocitySmoothingFactor, dragVelocitySmoothFactor);
         properties.setScrollMetric(QScrollerProperties::MinimumVelocity, minimumVelocity);
@@ -131,6 +155,7 @@ QScroller* KisKineticScroller::createPreconfiguredScroller(QAbstractScrollArea *
         properties.setScrollMetric(QScrollerProperties::OvershootDragDistanceFactor, overshootDragDistanceFactor);
         properties.setScrollMetric(QScrollerProperties::OvershootScrollDistanceFactor, overshootScrollDistanceFactor);
         properties.setScrollMetric(QScrollerProperties::OvershootScrollTime, overshootScrollTime);
+#endif
 
         scroller->setScrollerProperties(properties);
 
@@ -142,8 +167,8 @@ QScroller* KisKineticScroller::createPreconfiguredScroller(QAbstractScrollArea *
 
 QScroller::ScrollerGestureType KisKineticScroller::getConfiguredGestureType() {
     KConfigGroup config = KSharedConfig::openConfig()->group("");
-#ifdef Q_OS_ANDROID
-    // Use a different default. Shouldn't we use KisConfig::kineticScrollingGesture?
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+    // Use LeftMouseButtonGesture so single-finger touch scroll works cleanly on mobile/iPadOS
     int gesture = config.readEntry("KineticScrollingGesture", 1);
 #else
     int gesture = config.readEntry("KineticScrollingGesture", 0);

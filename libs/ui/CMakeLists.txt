@@ -612,11 +612,14 @@ if(ANDROID)
     )
 elseif(IOS)
     list(APPEND kritaui_LIB_SRCS
+        KisIOSWindowHelper.h
+        KisIOSWindowHelper.mm
         animation/KisIOSMediaEncoderRunnable.h
         animation/KisIOSMediaEncoderRunnable.mm
         animation/KisMediaEncoderFormatPreferencesDialog.cpp
         animation/KisMediaEncoderWrapper.cpp
     )
+    set_source_files_properties(KisIOSWindowHelper.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 endif()
 
 ki18n_wrap_ui(kritaui_LIB_SRCS

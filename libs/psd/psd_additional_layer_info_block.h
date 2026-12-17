@@ -1405,6 +1405,10 @@ public:
     quint8 transparencyShapesLayer = 1;
     quint8 blendFillOpacity = 0;
 
+    // Photoshop Adjustment Layer payload (levl, curv, brit, hue2, blnc, thrs, post, nvrt, etc.)
+    QString adjustmentKey;
+    QByteArray adjustmentData;
+
 private:
     template<psd_byte_order byteOrder = psd_byte_order::psdBigEndian>
     void readImpl(QIODevice &io);
