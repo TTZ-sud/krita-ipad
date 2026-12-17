@@ -136,10 +136,12 @@ namespace
 
 void installTranslators(KisApplication &app);
 
+} // namespace
+
 #ifdef Q_OS_IOS
-// Must be defined outside `extern "C" int main(...)` so Q_INIT_RESOURCE
-// uses C++ linkage matching Qt rcc's generated qInitResources_* symbols.
-void initIosStaticResources()
+// Must be at global C++ namespace scope (outside anonymous namespace and outside
+// `extern "C" main`) so Q_INIT_RESOURCE matches Qt rcc's global C++ linkage symbols.
+static void initIosStaticResources()
 {
     Q_INIT_RESOURCE(sql);
     Q_INIT_RESOURCE(kxmlgui);
@@ -155,8 +157,6 @@ void initIosStaticResources()
     Q_INIT_RESOURCE(tool_transform);
 }
 #endif
-
-} // namespace
 
 #ifdef Q_OS_WIN
 namespace
