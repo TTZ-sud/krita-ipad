@@ -1083,7 +1083,14 @@ void KisConfig::disableOpenGL() const
 
 int KisConfig::openGLFilteringMode(bool defaultValue) const
 {
-    return (defaultValue ? 3 : m_cfg.readEntry("OpenGLFilterMode", 3));
+#ifdef Q_OS_IOS
+    // Trilinear (2) uses hardware GPU mipmaps on iPadOS OpenGL ES 3.0 instead of
+    // the expensive multi-tap Lanczos fragment shader (3), eliminating zoom/rotate lag.
+    constexpr int kDefaultFilterMode = 2;
+#else
+    constexpr int kDefaultFilterMode = 3;
+#endif
+    return (defaultValue ? kDefaultFilterMode : m_cfg.readEntry("OpenGLFilterMode", kDefaultFilterMode));
 }
 
 void KisConfig::setOpenGLFilteringMode(int filteringMode)

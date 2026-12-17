@@ -22,6 +22,9 @@
 #ifdef Q_OS_IOS
 #include <QDirIterator>
 #include <QFontDatabase>
+#include <KisAbrStorage.h>
+#include <KisAslStorage.h>
+#include <KisResourceStorage.h>
 #endif
 #include <QLibraryInfo>
 #include <QLocale>
@@ -422,6 +425,15 @@ extern "C" MAIN_EXPORT int MAIN_FN(int argc, char **argv)
         // effect on Qt6, high-DPI scaling is always enabled. To "disable" it,
         // we need to use an environment variable instead, but we'll only do
         // that if the user doesn't have it set yet to avoid clobberage.
+#ifdef Q_OS_IOS
+        // Apply dedicated iPad UI Scaling setting (configurable via Settings -> iPad UI Scale)
+        if (!qEnvironmentVariableIsSet("QT_SCALE_FACTOR")) {
+            const double uiScale = qBound(0.70, kritarc.value("iPadUIScale", 1.0).toDouble(), 1.50);
+            if (!qFuzzyCompare(uiScale, 1.0)) {
+                qputenv("QT_SCALE_FACTOR", QByteArray::number(uiScale, 'f', 2));
+            }
+        }
+#endif
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
         if (!enableHighDpiScaling && !qEnvironmentVariableIsSet("QT_ENABLE_HIGHDPI_SCALING")) {
             qputenv("QT_ENABLE_HIGHDPI_SCALING", "0");
@@ -757,14 +769,33 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     // now that QApplication, KLocalizedString, and all static KoID globals are ready.
     kisRunDeferredStaticInitializers();
 
-    // Register bundled fonts (e.g., Coolvetica) from Krita.app/share/fonts/
+    // Explicitly register ABR (Photoshop brushes) and ASL (Photoshop layer styles)
+    // storage plugins so the static iOS linker never dead-strips their translation units.
+    KisStoragePluginRegistry::instance()->addStoragePluginFactory(
+        KisResourceStorage::StorageType::AdobeBrushLibrary,
+        new KisStoragePluginFactory<KisAbrStorage>());
+    KisStoragePluginRegistry::instance()->addStoragePluginFactory(
+        KisResourceStorage::StorageType::AdobeStyleLibrary,
+        new KisStoragePluginFactory<KisAslStorage>());
+
+    // Register bundled fonts (Coolvetica) from Krita.app/share/fonts/
+    QString coolveticaFamily;
     {
         QDirIterator fontIt(QDir(root + QStringLiteral("share/fonts")).absolutePath(),
                             QStringList() << QStringLiteral("*.otf") << QStringLiteral("*.ttf"),
                             QDir::Files,
                             QDirIterator::Subdirectories);
         while (fontIt.hasNext()) {
-            QFontDatabase::addApplicationFont(fontIt.next());
+            const int fontId = QFontDatabase::addApplicationFont(fontIt.next());
+            if (fontId >= 0 && coolveticaFamily.isEmpty()) {
+                const QStringList families = QFontDatabase::applicationFontFamilies(fontId);
+                for (const QString &fam : families) {
+                    if (fam.contains(QStringLiteral("Coolvetica"), Qt::CaseInsensitive)) {
+                        coolveticaFamily = fam;
+                        break;
+                    }
+                }
+            }
         }
     }
 #endif
@@ -921,7 +952,36 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
 
     KisConfig(true).logImportantSettings();
 
+#ifdef Q_OS_IOS
+    {
+        QFont uiFont = KisUiFont::normalFont();
+        if (!coolveticaFamily.isEmpty()) {
+            uiFont.setFamily(coolveticaFamily);
+            uiFont.setStyleHint(QFont::SansSerif);
+            // Register clean Apple system fallbacks for any unsupported Unicode glyphs/symbols
+            QFont::insertSubstitutions(coolveticaFamily,
+                                       QStringList() << QStringLiteral(".AppleSystemUIFont")
+                                                     << QStringLiteral("Helvetica Neue")
+                                                     << QStringLiteral("Apple Symbols"));
+        }
+        if (uiFont.pointSizeF() > 0 && uiFont.pointSizeF() < 11.0) {
+            uiFont.setPointSizeF(11.5);
+        }
+        KisApplication::setFont(uiFont);
+
+        // Touch-friendly iPad ergonomics: wider dock splitters, taller tabs & menu items
+        app.setStyleSheet(app.styleSheet() + QStringLiteral(
+            "\nQMainWindow::separator { width: 10px; height: 10px; background: #26262a; }"
+            "\nQMainWindow::separator:hover { background: #4a9eff; }"
+            "\nQTabBar::tab { min-height: 28px; padding: 4px 10px; }"
+            "\nQMenu::item { padding: 7px 24px 7px 14px; }"
+            "\nQMenuBar::item { padding: 6px 10px; }"
+            "\nQDockWidget::title { padding: 5px 8px; }"
+        ));
+    }
+#else
     KisApplication::setFont(KisUiFont::normalFont());
+#endif
 
     if (!app.start(args)) {
         KisUsageLogger::log("Could not start Krita Application");

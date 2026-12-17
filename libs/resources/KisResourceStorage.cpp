@@ -144,16 +144,28 @@ KisResourceStorage::KisResourceStorage(const QString &location, KisResourceStora
             QFileInfo fi(d->location);
             d->name = fi.fileName();
             d->storageType = StorageType::AdobeBrushLibrary;
-            d->storagePlugin.reset(KisStoragePluginRegistry::instance()->m_storageFactoryMap[StorageType::AdobeBrushLibrary]->create(location));
-            d->valid = fi.isReadable();
+            auto *factory = KisStoragePluginRegistry::instance()->m_storageFactoryMap.value(StorageType::AdobeBrushLibrary, nullptr);
+            if (factory) {
+                d->storagePlugin.reset(factory->create(location));
+                d->valid = fi.isReadable() && d->storagePlugin;
+            } else {
+                qWarning() << "KisResourceStorage: AdobeBrushLibrary storage plugin factory is not registered!";
+                createMemoryStorage(location, false);
+            }
             break;
         }
         case StorageType::AdobeStyleLibrary: {
             QFileInfo fi(d->location);
             d->name = fi.fileName();
             d->storageType = StorageType::AdobeStyleLibrary;
-            d->storagePlugin.reset(KisStoragePluginRegistry::instance()->m_storageFactoryMap[StorageType::AdobeStyleLibrary]->create(location));
-            d->valid = d->storagePlugin->isValid();
+            auto *factory = KisStoragePluginRegistry::instance()->m_storageFactoryMap.value(StorageType::AdobeStyleLibrary, nullptr);
+            if (factory) {
+                d->storagePlugin.reset(factory->create(location));
+                d->valid = d->storagePlugin && d->storagePlugin->isValid();
+            } else {
+                qWarning() << "KisResourceStorage: AdobeStyleLibrary storage plugin factory is not registered!";
+                createMemoryStorage(location, false);
+            }
             break;
         }
         case StorageType::Unknown:

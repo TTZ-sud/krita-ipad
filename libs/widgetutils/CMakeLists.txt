@@ -113,6 +113,13 @@ set_source_files_properties(xmlgui/kkeysequencewidget.cpp
     INCLUDE_DIRECTORIES "${Qt${QT_MAJOR_VERSION}Gui_PRIVATE_INCLUDE_DIRS}"
     )
 
+if (IOS)
+    set(kritawidgetutils_LIB_SRCS ${kritawidgetutils_LIB_SRCS}
+        KoIOSFileAccess.mm
+    )
+    set_source_files_properties(KoIOSFileAccess.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+endif()
+
 if (HAVE_DBUS)
     set(kritawidgetutils_LIB_SRCS ${kritawidgetutils_LIB_SRCS}
         xmlgui/kmainwindowiface.cpp

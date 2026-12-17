@@ -72,7 +72,7 @@ public:
     }
 
     boost::optional<QRect> updateRect;
-#if KRITA_QT_HAS_UPDATE_COMPRESSION_PATCH
+#if KRITA_QT_HAS_UPDATE_COMPRESSION_PATCH || defined(Q_OS_IOS)
     bool shouldSkipRenderingPass = false;
 #endif
     QRect canvasImageDirtyRect;
@@ -240,7 +240,7 @@ void KisOpenGLCanvas2::paintGL()
         return;
     }
 #endif
-#if KRITA_QT_HAS_UPDATE_COMPRESSION_PATCH
+#if KRITA_QT_HAS_UPDATE_COMPRESSION_PATCH || defined(Q_OS_IOS)
     if (d->shouldSkipRenderingPass) {
         return;
     }
@@ -311,18 +311,16 @@ void KisOpenGLCanvas2::paintEvent(QPaintEvent *e)
         d->updateRect = this->rect();
     }
 
-#if KRITA_QT_HAS_UPDATE_COMPRESSION_PATCH
+#if KRITA_QT_HAS_UPDATE_COMPRESSION_PATCH || defined(Q_OS_IOS)
     /**
-     * When using Qt with a proper update paint event compression, then we don't
-     * need to implement our own one in KisCanvas2, instead we should just skip
-     * frames in paintEvent(), when the previous frame hasn't completed yet.
+     * Skip redundant paint passes when the GPU has not yet finished the previous
+     * frame (prevents touch zoom/rotate/pan frame queue buildup on iPadOS).
      */
     if (isBusy()) {
-        //qWarning() << "WARNING: paint event delivered with the canvas non-ready, rescheduling...";
         d->shouldSkipRenderingPass = true;
         QOpenGLWidget::paintEvent(e);
         d->shouldSkipRenderingPass = false;
-        QTimer::singleShot(0, this,
+        QTimer::singleShot(8, this,
             [this, updateRect = *d->updateRect] () {
                 if (updateRect.isEmpty()) {
                     this->update();

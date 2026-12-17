@@ -5,6 +5,9 @@
 */
 
 #include "KoFileDialog.h"
+#ifdef Q_OS_IOS
+#include "KoIOSFileAccess.h"
+#endif
 #include <QDebug>
 #include <QFileDialog>
 #include <KisPreviewFileDialog.h>
@@ -300,6 +303,11 @@ QString KoFileDialog::filename()
         retryNeeded = false;
         if (d->fileDialog->exec() == QDialog::Accepted) {
             url = d->fileDialog->selectedFiles().first();
+#ifdef Q_OS_IOS
+            if (d->type != SaveFile && d->type != OpenDirectory && d->type != ImportDirectory) {
+                url = KoIOSFileAccess::stageSecurityScopedFileForRead(url);
+            }
+#endif
         } else {
             url = QString();
             break;
@@ -376,6 +384,11 @@ QStringList KoFileDialog::filenames()
     createFileDialog();
     if (d->fileDialog->exec() == QDialog::Accepted) {
         urls = d->fileDialog->selectedFiles();
+#ifdef Q_OS_IOS
+        if (d->type != SaveFile && d->type != OpenDirectory && d->type != ImportDirectory) {
+            urls = KoIOSFileAccess::stageSecurityScopedFilesForRead(urls);
+        }
+#endif
     }
     if (urls.size() > 0) {
         saveUsedDir(urls.first(), d->dialogName);

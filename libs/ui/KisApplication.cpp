@@ -6,6 +6,9 @@
  */
 
 #include "KisApplication.h"
+#ifdef Q_OS_IOS
+#include <KoIOSFileAccess.h>
+#endif
 
 #include <stdlib.h>
 #ifdef Q_OS_WIN
@@ -386,13 +389,17 @@ void KisApplication::addResourceTypes()
 bool KisApplication::event(QEvent *event)
 {
 
-    #ifdef Q_OS_MACOS
+#if defined(Q_OS_MACOS) || defined(Q_OS_IOS)
     if (event->type() == QEvent::FileOpen) {
         QFileOpenEvent *openEvent = static_cast<QFileOpenEvent *>(event);
-        fileOpenRequested(openEvent->file());
+        QString filePath = openEvent->file();
+#ifdef Q_OS_IOS
+        filePath = KoIOSFileAccess::stageSecurityScopedFileForRead(filePath);
+#endif
+        fileOpenRequested(filePath);
         return true;
     }
-    #endif
+#endif
     return QApplication::event(event);
 }
 

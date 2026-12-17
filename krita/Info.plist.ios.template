@@ -57,6 +57,14 @@
     <string>Krita needs access to your Photo Library to import reference images and artwork.</string>
     <key>NSPhotoLibraryAddUsageDescription</key>
     <string>Krita needs permission to export artwork images to your Photo Library.</string>
+    <key>UIAppFonts</key>
+    <array>
+        <string>share/fonts/coolvetica/Coolvetica Rg.otf</string>
+        <string>share/fonts/coolvetica/Coolvetica Rg It.otf</string>
+        <string>share/fonts/coolvetica/Coolvetica Rg Cond.otf</string>
+        <string>share/fonts/coolvetica/Coolvetica Rg Cram.otf</string>
+        <string>share/fonts/coolvetica/Coolvetica Hv Comp.otf</string>
+    </array>
     <key>CFBundleIcons~ipad</key>
     <dict>
         <key>CFBundlePrimaryIcon</key>

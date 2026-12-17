@@ -47,6 +47,7 @@
 #include <QTemporaryDir>
 #include <QScrollArea>
 #include <QActionGroup>
+#include <QSettings>
 
 #include <kactioncollection.h>
 #include <kactionmenu.h>
@@ -749,22 +750,38 @@ KisMainWindow::KisMainWindow(QUuid uuid)
     setTabPosition(Qt::RightDockWidgetArea, QTabWidget::North);
     setTabPosition(Qt::LeftDockWidgetArea, QTabWidget::North);
 
-    if (!cfg.readEntry("iPadPhotoshopLayoutV1", false)) {
-        // Build a Photoshop-for-iPad-inspired default layout on top of Krita's native dock system:
-        //  - Compact vertical ToolBox on the left
-        //  - Compact tabbed inspector on the right (~260px) with Layers, Color, Brushes,
-        //    Tool Options, and the PureRef-style Reference Board
-        //  - Full customization preserved (every docker can still be moved/toggled)
-        const QStringList rightInspectorIds = {
-            QStringLiteral("KisLayerBox"),
-            QStringLiteral("ColorSelectorNg"),
-            QStringLiteral("PresetDocker"),
-            QStringLiteral("sharedtooldocker"),
-            QStringLiteral("ReferenceBoardDocker")
-        };
+    // Full-screen iPad window fit + automatic Split View / orientation adaptation
+    auto fitToIPadScreen = [this]() {
+        if (QScreen *scr = QGuiApplication::primaryScreen()) {
+            const QRect avail = scr->availableGeometry();
+            if (avail.isValid() && avail.width() > 200 && avail.height() > 200) {
+                setGeometry(avail);
+            }
+        }
+    };
+    fitToIPadScreen();
+    if (QScreen *scr = QGuiApplication::primaryScreen()) {
+        scr->setOrientationUpdateMask(Qt::LandscapeOrientation |
+                                      Qt::InvertedLandscapeOrientation |
+                                      Qt::PortraitOrientation |
+                                      Qt::InvertedPortraitOrientation);
+        connect(scr, &QScreen::availableGeometryChanged, this, [fitToIPadScreen](const QRect &) {
+            fitToIPadScreen();
+        });
+        connect(scr, &QScreen::orientationChanged, this, [fitToIPadScreen](Qt::ScreenOrientation) {
+            fitToIPadScreen();
+        });
+    }
+
+    auto applyIPadPhotoshopLayout = [this, fitToIPadScreen]() {
+        fitToIPadScreen();
 
         QDockWidget *toolBoxDock = nullptr;
-        QList<QDockWidget *> rightDocks;
+        QDockWidget *presetsDock = nullptr;
+        QDockWidget *refBoardDock = nullptr;
+        QDockWidget *layersDock = nullptr;
+        QDockWidget *colorDock = nullptr;
+        QDockWidget *toolOptionsDock = nullptr;
 
         for (QDockWidget *dock : dockWidgets()) {
             if (!dock) {
@@ -774,43 +791,151 @@ KisMainWindow::KisMainWindow(QUuid uuid)
             dock->setFloating(false);
             if (id == QStringLiteral("ToolBox")) {
                 toolBoxDock = dock;
-                addDockWidget(Qt::LeftDockWidgetArea, dock);
-                dock->setVisible(true);
-            } else if (rightInspectorIds.contains(id)) {
-                addDockWidget(Qt::RightDockWidgetArea, dock);
-                dock->setVisible(true);
-                rightDocks.append(dock);
+            } else if (id == QStringLiteral("PresetDocker")) {
+                presetsDock = dock;
+            } else if (id == QStringLiteral("ReferenceBoardDocker")) {
+                refBoardDock = dock;
+            } else if (id == QStringLiteral("KisLayerBox")) {
+                layersDock = dock;
+            } else if (id == QStringLiteral("ColorSelectorNg")) {
+                colorDock = dock;
+            } else if (id == QStringLiteral("sharedtooldocker")) {
+                toolOptionsDock = dock;
             } else {
                 dock->setVisible(false);
             }
         }
 
-        // Tab all right-hand inspector panels together in Photoshop order
-        if (rightDocks.size() > 1) {
-            std::sort(rightDocks.begin(), rightDocks.end(), [&](QDockWidget *a, QDockWidget *b) {
-                return rightInspectorIds.indexOf(a->objectName()) < rightInspectorIds.indexOf(b->objectName());
-            });
-            for (int i = 1; i < rightDocks.size(); ++i) {
-                tabifyDockWidget(rightDocks.first(), rightDocks[i]);
+        auto prepDock = [](QDockWidget *d, int minW) {
+            if (!d) return;
+            d->setMinimumWidth(minW);
+            if (d->widget()) {
+                d->widget()->setMinimumWidth(qMax(40, minW - 8));
             }
-            rightDocks.first()->raise();
+            d->setVisible(true);
+        };
+
+        // Far Left: narrow ToolBox strip; Inner Left: Brush Presets (tabbed with Reference Board)
+        if (toolBoxDock) {
+            prepDock(toolBoxDock, 44);
+            addDockWidget(Qt::LeftDockWidgetArea, toolBoxDock);
+        }
+        if (presetsDock) {
+            prepDock(presetsDock, 150);
+            addDockWidget(Qt::LeftDockWidgetArea, presetsDock);
+            if (toolBoxDock) {
+                splitDockWidget(toolBoxDock, presetsDock, Qt::Horizontal);
+            }
+        }
+        if (refBoardDock) {
+            prepDock(refBoardDock, 150);
+            addDockWidget(Qt::LeftDockWidgetArea, refBoardDock);
+            if (presetsDock) {
+                tabifyDockWidget(presetsDock, refBoardDock);
+                presetsDock->raise();
+            }
         }
 
-        // Ensure canvas keeps ~75% of screen width on iPad (prevent wide desktop minimum widths)
+        // Right: Layers on inner right, Color Wheel (top) + Tool Options (bottom) on far right
+        if (layersDock) {
+            prepDock(layersDock, 155);
+            addDockWidget(Qt::RightDockWidgetArea, layersDock);
+        }
+        if (colorDock) {
+            prepDock(colorDock, 165);
+            addDockWidget(Qt::RightDockWidgetArea, colorDock);
+            if (layersDock) {
+                splitDockWidget(layersDock, colorDock, Qt::Horizontal);
+            }
+        }
+        if (toolOptionsDock) {
+            prepDock(toolOptionsDock, 165);
+            addDockWidget(Qt::RightDockWidgetArea, toolOptionsDock);
+            if (colorDock) {
+                splitDockWidget(colorDock, toolOptionsDock, Qt::Vertical);
+            } else if (layersDock) {
+                splitDockWidget(layersDock, toolOptionsDock, Qt::Vertical);
+            }
+        }
+
+        // Proportion widths cleanly to iPad screen so canvas stays wide and balanced
         const int screenW = QGuiApplication::primaryScreen()
             ? QGuiApplication::primaryScreen()->availableGeometry().width()
             : 1024;
-        const int targetRightW = qBound(240, screenW / 4, 300);
-        if (toolBoxDock) {
-            resizeDocks({toolBoxDock}, {56}, Qt::Horizontal);
+        const int leftBrushW = qBound(155, screenW / 6, 195);
+        const int layersW = qBound(160, screenW / 6, 195);
+        const int colorW = qBound(170, screenW / 5, 215);
+
+        if (toolBoxDock && presetsDock) {
+            resizeDocks({toolBoxDock, presetsDock}, {46, leftBrushW}, Qt::Horizontal);
+        } else if (toolBoxDock) {
+            resizeDocks({toolBoxDock}, {46}, Qt::Horizontal);
         }
-        if (!rightDocks.isEmpty()) {
-            resizeDocks({rightDocks.first()}, {targetRightW}, Qt::Horizontal);
+        if (layersDock && colorDock) {
+            resizeDocks({layersDock, colorDock}, {layersW, colorW}, Qt::Horizontal);
+        } else if (colorDock) {
+            resizeDocks({colorDock}, {colorW}, Qt::Horizontal);
+        }
+        if (colorDock && toolOptionsDock) {
+            const int screenH = QGuiApplication::primaryScreen()
+                ? QGuiApplication::primaryScreen()->availableGeometry().height()
+                : 768;
+            resizeDocks({colorDock, toolOptionsDock}, {screenH / 2, screenH / 2}, Qt::Vertical);
+        }
+    };
+
+    // Add iPad UI Scale & Reset Photoshop Layout controls to the menu bar
+    QTimer::singleShot(0, this, [this, applyIPadPhotoshopLayout]() {
+        if (menuBar()) {
+            QMenu *ipadMenu = menuBar()->addMenu(i18n("iPad"));
+            QMenu *scaleMenu = ipadMenu->addMenu(i18n("UI Scale (Restart to Apply)"));
+
+            const QString configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+            QSettings displayRc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+            const double currentScale = displayRc.value(QStringLiteral("iPadUIScale"), 1.0).toDouble();
+
+            const QList<QPair<QString, double>> scales = {
+                {QStringLiteral("75% (More Canvas)"), 0.75},
+                {QStringLiteral("85% (Compact)"), 0.85},
+                {QStringLiteral("100% (Default)"), 1.00},
+                {QStringLiteral("115% (Comfortable)"), 1.15},
+                {QStringLiteral("125% (Large Touch)"), 1.25},
+                {QStringLiteral("150% (Extra Large)"), 1.50}
+            };
+            QActionGroup *scaleGroup = new QActionGroup(scaleMenu);
+            scaleGroup->setExclusive(true);
+            for (const auto &entry : scales) {
+                QAction *act = scaleMenu->addAction(entry.first);
+                act->setCheckable(true);
+                act->setChecked(qAbs(currentScale - entry.second) < 0.03);
+                scaleGroup->addAction(act);
+                const double val = entry.second;
+                connect(act, &QAction::triggered, this, [this, val, configPath]() {
+                    QSettings rc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
+                    rc.setValue(QStringLiteral("iPadUIScale"), val);
+                    rc.sync();
+                    QMessageBox::information(
+                        this,
+                        i18n("iPad UI Scale"),
+                        i18n("UI Scale set to %1%. Close and reopen Krita to apply the new scale.",
+                             qRound(val * 100.0)));
+                });
+            }
+
+            ipadMenu->addSeparator();
+            QAction *resetLayoutAct = ipadMenu->addAction(i18n("Reset Photoshop iPad Layout"));
+            connect(resetLayoutAct, &QAction::triggered, this, [applyIPadPhotoshopLayout]() {
+                applyIPadPhotoshopLayout();
+            });
         }
 
-        cfg.writeEntry("iPadPhotoshopLayoutV1", true);
-        cfg.writeEntry("iPadWorkspaceInitialized", true);
-    }
+        KisConfig initCfg(false);
+        if (!initCfg.readEntry("iPadPhotoshopLayoutV2", false)) {
+            applyIPadPhotoshopLayout();
+            initCfg.writeEntry("iPadPhotoshopLayoutV2", true);
+            initCfg.writeEntry("iPadWorkspaceInitialized", true);
+        }
+    });
 #endif
 }
 
