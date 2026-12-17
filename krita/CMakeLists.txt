@@ -318,6 +318,7 @@ endif()
 if(IOS)
     install(TARGETS krita ${INSTALL_TARGETS_DEFAULT_ARGS} BUNDLE DESTINATION bin)
     install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/data/ios/fonts.conf" DESTINATION "${KDE_INSTALL_DATADIR}/etc/fonts")
+    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/data/ios/fonts/" DESTINATION "${KDE_INSTALL_DATADIR}/fonts")
 elseif(APPLE)
     set(KRITA_ASSET_KRZ_ICNS "krita-krz.icns" "krita-kra.icns")
     add_custom_command(

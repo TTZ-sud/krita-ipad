@@ -742,14 +742,74 @@ KisMainWindow::KisMainWindow(QUuid uuid)
     applyMainWindowSettings(d->windowStateConfig);
 
 #ifdef Q_OS_IOS
-    if (!cfg.readEntry("iPadWorkspaceInitialized", false)) {
-        KoResourceServer<KisWorkspaceResource> *rserver = KisResourceServerProvider::instance()->workspaceServer();
-        KisWorkspaceResourceSP workspace = rserver->resource("", "", "iPad_Touch");
-        if (workspace && restoreWorkspace(workspace)) {
-            KConfigGroup mwCfg = KSharedConfig::openConfig()->group("MainWindow");
-            mwCfg.writeEntry("CurrentWorkspace", "iPad_Touch");
-            cfg.writeEntry("iPadWorkspaceInitialized", true);
+    // Disable animated dock transitions on iPadOS: prevents choppy resize animations
+    // and avoids rapid QOpenGLWidget::resizeEvent FBO reallocations during dock drags.
+    setAnimated(false);
+    setDockNestingEnabled(true);
+    setTabPosition(Qt::RightDockWidgetArea, QTabWidget::North);
+    setTabPosition(Qt::LeftDockWidgetArea, QTabWidget::North);
+
+    if (!cfg.readEntry("iPadPhotoshopLayoutV1", false)) {
+        // Build a Photoshop-for-iPad-inspired default layout on top of Krita's native dock system:
+        //  - Compact vertical ToolBox on the left
+        //  - Compact tabbed inspector on the right (~260px) with Layers, Color, Brushes,
+        //    Tool Options, and the PureRef-style Reference Board
+        //  - Full customization preserved (every docker can still be moved/toggled)
+        const QStringList rightInspectorIds = {
+            QStringLiteral("KisLayerBox"),
+            QStringLiteral("ColorSelectorNg"),
+            QStringLiteral("PresetDocker"),
+            QStringLiteral("sharedtooldocker"),
+            QStringLiteral("ReferenceBoardDocker")
+        };
+
+        QDockWidget *toolBoxDock = nullptr;
+        QList<QDockWidget *> rightDocks;
+
+        for (QDockWidget *dock : dockWidgets()) {
+            if (!dock) {
+                continue;
+            }
+            const QString id = dock->objectName();
+            dock->setFloating(false);
+            if (id == QStringLiteral("ToolBox")) {
+                toolBoxDock = dock;
+                addDockWidget(Qt::LeftDockWidgetArea, dock);
+                dock->setVisible(true);
+            } else if (rightInspectorIds.contains(id)) {
+                addDockWidget(Qt::RightDockWidgetArea, dock);
+                dock->setVisible(true);
+                rightDocks.append(dock);
+            } else {
+                dock->setVisible(false);
+            }
         }
+
+        // Tab all right-hand inspector panels together in Photoshop order
+        if (rightDocks.size() > 1) {
+            std::sort(rightDocks.begin(), rightDocks.end(), [&](QDockWidget *a, QDockWidget *b) {
+                return rightInspectorIds.indexOf(a->objectName()) < rightInspectorIds.indexOf(b->objectName());
+            });
+            for (int i = 1; i < rightDocks.size(); ++i) {
+                tabifyDockWidget(rightDocks.first(), rightDocks[i]);
+            }
+            rightDocks.first()->raise();
+        }
+
+        // Ensure canvas keeps ~75% of screen width on iPad (prevent wide desktop minimum widths)
+        const int screenW = QGuiApplication::primaryScreen()
+            ? QGuiApplication::primaryScreen()->availableGeometry().width()
+            : 1024;
+        const int targetRightW = qBound(240, screenW / 4, 300);
+        if (toolBoxDock) {
+            resizeDocks({toolBoxDock}, {56}, Qt::Horizontal);
+        }
+        if (!rightDocks.isEmpty()) {
+            resizeDocks({rightDocks.first()}, {targetRightW}, Qt::Horizontal);
+        }
+
+        cfg.writeEntry("iPadPhotoshopLayoutV1", true);
+        cfg.writeEntry("iPadWorkspaceInitialized", true);
     }
 #endif
 }

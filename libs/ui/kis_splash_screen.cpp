@@ -258,4 +258,12 @@ void KisSplashScreen::show()
     m_timer.setSingleShot(true);
     m_timer.start(1);
     QWidget::show();
+#ifdef Q_OS_IOS
+    if (!this->parentWidget()) {
+        if (QScreen *screen = QApplication::primaryScreen()) {
+            const QRect avail = screen->availableGeometry();
+            move(avail.center() - QRect(QPoint(), size()).center());
+        }
+    }
+#endif
 }

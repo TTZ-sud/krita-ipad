@@ -13,6 +13,10 @@
 #include <kis_canvas2.h>
 
 class KisPaintOpPresetsChooserPopup;
+class QWidget;
+class QCheckBox;
+class QSlider;
+class QLabel;
 
 class PresetDockerDock : public QDockWidget, public KoCanvasObserverBase {
     Q_OBJECT
@@ -23,9 +27,20 @@ public:
     void unsetCanvas() override { m_canvas = 0; setEnabled(false);}
 public Q_SLOTS:
     void canvasResourceChanged(int key = 0, const QVariant& v = QVariant());
+private Q_SLOTS:
+    void slotImportAbrAsPresets();
+    void slotQuickBrushControlChanged();
+    void syncQuickBrushControls();
 private:
     QPointer<KisCanvas2> m_canvas;
     KisPaintOpPresetsChooserPopup* m_presetChooser;
+    QWidget *m_quickControlsPanel {nullptr};
+    QCheckBox *m_chkPressureSize {nullptr};
+    QCheckBox *m_chkPressureOpacity {nullptr};
+    QCheckBox *m_chkPressureFlow {nullptr};
+    QSlider *m_sliderSpacing {nullptr};
+    QLabel *m_lblSpacingVal {nullptr};
+    bool m_syncingQuickControls {false};
 };
 
 

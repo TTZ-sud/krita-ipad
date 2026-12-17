@@ -119,7 +119,59 @@
                 <string>public.jpeg</string>
                 <string>public.tiff</string>
                 <string>com.adobe.photoshop-image</string>
+                <string>com.adobe.photoshop-large-document-format</string>
             </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Adobe Photoshop Brush Library</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>com.adobe.photoshop-brush</string>
+            </array>
+        </dict>
+    </array>
+    <key>UTImportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>com.adobe.photoshop-brush</string>
+            <key>UTTypeDescription</key>
+            <string>Adobe Photoshop Brush Library</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.data</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>abr</string>
+                </array>
+                <key>public.mime-type</key>
+                <string>image/x-adobe-brushlibrary</string>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>com.adobe.photoshop-large-document-format</string>
+            <key>UTTypeDescription</key>
+            <string>Adobe Photoshop Large Document</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.image</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>psb</string>
+                </array>
+            </dict>
         </dict>
     </array>
     <key>UTExportedTypeDeclarations</key>

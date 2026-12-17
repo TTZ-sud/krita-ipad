@@ -19,6 +19,10 @@
 #include <QByteArray>
 #include <QDate>
 #include <QDir>
+#ifdef Q_OS_IOS
+#include <QDirIterator>
+#include <QFontDatabase>
+#endif
 #include <QLibraryInfo>
 #include <QLocale>
 #include <QMessageBox>
@@ -752,6 +756,17 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     // Run static initializers deferred from pre-main() static plugin construction
     // now that QApplication, KLocalizedString, and all static KoID globals are ready.
     kisRunDeferredStaticInitializers();
+
+    // Register bundled fonts (e.g., Coolvetica) from Krita.app/share/fonts/
+    {
+        QDirIterator fontIt(QDir(root + QStringLiteral("share/fonts")).absolutePath(),
+                            QStringList() << QStringLiteral("*.otf") << QStringLiteral("*.ttf"),
+                            QDir::Files,
+                            QDirIterator::Subdirectories);
+        while (fontIt.hasNext()) {
+            QFontDatabase::addApplicationFont(fontIt.next());
+        }
+    }
 #endif
 
     dbgLocale << "Available translations" << KLocalizedString::availableApplicationTranslations();

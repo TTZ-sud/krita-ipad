@@ -2049,7 +2049,12 @@ void KisConfig::setFavoritePresets(const int value)
 
 bool KisConfig::levelOfDetailEnabled(bool defaultValue) const
 {
-    return (defaultValue ? false : m_cfg.readEntry("levelOfDetailEnabled", false));
+#ifdef Q_OS_IOS
+    constexpr bool kDefaultLod = true;
+#else
+    constexpr bool kDefaultLod = false;
+#endif
+    return (defaultValue ? kDefaultLod : m_cfg.readEntry("levelOfDetailEnabled", kDefaultLod));
 }
 
 void KisConfig::setLevelOfDetailEnabled(bool value)

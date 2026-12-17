@@ -575,7 +575,7 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
         retval = !wasScrolled;
         break;
     }
-#ifndef Q_OS_ANDROID
+#if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
     case QEvent::Enter:
         KisInputEventsEater::debugEvent<QEvent>(event);
         //Make sure the input actions know we are active.
@@ -626,10 +626,10 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
         // https://codereview.qt-project.org/#/c/255384/
         event->setAccepted(false);
         d->eventEater.eatOneMousePress();
-#elif defined Q_OS_WIN32
+#elif defined(Q_OS_WIN32) || defined(Q_OS_IOS)
         /**
-         * Windows is the only platform that synthesizes mouse events for
-         * the tablet on OS-level, that is, even when we accept the event
+         * Windows and iOS/iPadOS may synthesize mouse events for
+         * the tablet/Apple Pencil even when we accept the TabletPress event.
          */
         d->eventEater.eatOneMousePress();
 #endif

@@ -8,6 +8,8 @@
 #define GL_GLEXT_PROTOTYPES
 
 #include <QWindow>
+#include <QGuiApplication>
+#include <QOpenGLContext>
 
 #include "opengl/kis_opengl_canvas2.h"
 #include "opengl/KisOpenGLCanvasRenderer.h"
@@ -231,6 +233,13 @@ void KisOpenGLCanvas2::resizeGL(int width, int height)
 
 void KisOpenGLCanvas2::paintGL()
 {
+#ifdef Q_OS_IOS
+    if (QGuiApplication::applicationState() == Qt::ApplicationSuspended ||
+        QGuiApplication::applicationState() == Qt::ApplicationHidden ||
+        !context() || !context()->isValid()) {
+        return;
+    }
+#endif
 #if KRITA_QT_HAS_UPDATE_COMPRESSION_PATCH
     if (d->shouldSkipRenderingPass) {
         return;
@@ -281,6 +290,12 @@ void KisOpenGLCanvas2::paintGL()
 
 void KisOpenGLCanvas2::paintEvent(QPaintEvent *e)
 {
+#ifdef Q_OS_IOS
+    if (QGuiApplication::applicationState() == Qt::ApplicationSuspended ||
+        QGuiApplication::applicationState() == Qt::ApplicationHidden) {
+        return;
+    }
+#endif
     KIS_SAFE_ASSERT_RECOVER_RETURN(!d->updateRect);
 
     if (qFuzzyCompare(devicePixelRatioF(), qRound(devicePixelRatioF()))) {
@@ -322,6 +337,23 @@ void KisOpenGLCanvas2::paintEvent(QPaintEvent *e)
     }
 
     d->updateRect = boost::none;
+}
+
+void KisOpenGLCanvas2::resizeEvent(QResizeEvent *e)
+{
+#ifdef Q_OS_IOS
+    // On iPadOS, layout/dock resize events can fire while the app is suspended or
+    // before/after the EAGL context is valid; QOpenGLWidget::resizeEvent() would
+    // call recreateFbos() on a null QOpenGLContext and SIGSEGV.
+    if (QGuiApplication::applicationState() == Qt::ApplicationSuspended ||
+        QGuiApplication::applicationState() == Qt::ApplicationHidden ||
+        !isVisible() ||
+        !context() || !context()->isValid()) {
+        QWidget::resizeEvent(e);
+        return;
+    }
+#endif
+    QOpenGLWidget::resizeEvent(e);
 }
 
 void KisOpenGLCanvas2::paintToolOutline(const KisOptimizedBrushOutline &path, int thickness)
