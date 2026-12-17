@@ -725,6 +725,21 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     KLocalizedString::setApplicationDomain("krita");
 
 #ifdef Q_OS_IOS
+    // Explicitly initialize Qt .qrc resources compiled into static libraries & plugins
+    // (otherwise the static linker dead-strips their qrc_*.cpp.o initializers).
+    Q_INIT_RESOURCE(sql);
+    Q_INIT_RESOURCE(kxmlgui);
+    Q_INIT_RESOURCE(kis_gl_image_widget);
+    Q_INIT_RESOURCE(textproperties);
+    Q_INIT_RESOURCE(pathshapes);
+    Q_INIT_RESOURCE(karbontools);
+    Q_INIT_RESOURCE(selectiontools);
+    Q_INIT_RESOURCE(svgtexttool);
+    Q_INIT_RESOURCE(toolcrop);
+    Q_INIT_RESOURCE(tool_polygon);
+    Q_INIT_RESOURCE(polyline);
+    Q_INIT_RESOURCE(tool_transform);
+
     // Run static initializers deferred from pre-main() static plugin construction
     // now that QApplication, KLocalizedString, and all static KoID globals are ready.
     kisRunDeferredStaticInitializers();
