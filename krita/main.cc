@@ -136,6 +136,26 @@ namespace
 
 void installTranslators(KisApplication &app);
 
+#ifdef Q_OS_IOS
+// Must be defined outside `extern "C" int main(...)` so Q_INIT_RESOURCE
+// uses C++ linkage matching Qt rcc's generated qInitResources_* symbols.
+void initIosStaticResources()
+{
+    Q_INIT_RESOURCE(sql);
+    Q_INIT_RESOURCE(kxmlgui);
+    Q_INIT_RESOURCE(kis_gl_image_widget);
+    Q_INIT_RESOURCE(textproperties);
+    Q_INIT_RESOURCE(pathshapes);
+    Q_INIT_RESOURCE(karbontools);
+    Q_INIT_RESOURCE(selectiontools);
+    Q_INIT_RESOURCE(svgtexttool);
+    Q_INIT_RESOURCE(toolcrop);
+    Q_INIT_RESOURCE(tool_polygon);
+    Q_INIT_RESOURCE(polyline);
+    Q_INIT_RESOURCE(tool_transform);
+}
+#endif
+
 } // namespace
 
 #ifdef Q_OS_WIN
@@ -727,18 +747,7 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
 #ifdef Q_OS_IOS
     // Explicitly initialize Qt .qrc resources compiled into static libraries & plugins
     // (otherwise the static linker dead-strips their qrc_*.cpp.o initializers).
-    Q_INIT_RESOURCE(sql);
-    Q_INIT_RESOURCE(kxmlgui);
-    Q_INIT_RESOURCE(kis_gl_image_widget);
-    Q_INIT_RESOURCE(textproperties);
-    Q_INIT_RESOURCE(pathshapes);
-    Q_INIT_RESOURCE(karbontools);
-    Q_INIT_RESOURCE(selectiontools);
-    Q_INIT_RESOURCE(svgtexttool);
-    Q_INIT_RESOURCE(toolcrop);
-    Q_INIT_RESOURCE(tool_polygon);
-    Q_INIT_RESOURCE(polyline);
-    Q_INIT_RESOURCE(tool_transform);
+    initIosStaticResources();
 
     // Run static initializers deferred from pre-main() static plugin construction
     // now that QApplication, KLocalizedString, and all static KoID globals are ready.
