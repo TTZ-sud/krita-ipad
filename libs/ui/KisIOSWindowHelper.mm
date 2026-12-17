@@ -85,8 +85,10 @@ void installSceneGeometryObserver(QWidget *mainWindow, std::function<void(const 
                 trigger();
             });
         }];
-        QObject::connect(mainWindow, &QObject::destroyed, [nc, token]() {
-            [nc removeObserver:token];
+        void *retainedToken = (__bridge_retained void *)token;
+        QObject::connect(mainWindow, &QObject::destroyed, [retainedToken]() {
+            id obs = (__bridge_transfer id)retainedToken;
+            [[NSNotificationCenter defaultCenter] removeObserver:obs];
         });
     }
 
