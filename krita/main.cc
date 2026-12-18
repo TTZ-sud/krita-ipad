@@ -22,9 +22,18 @@
 #ifdef Q_OS_IOS
 #include <QDirIterator>
 #include <QFontDatabase>
+#include <QInputMethod>
+#include <QLineEdit>
+#include <QMenu>
+#include <QPlainTextEdit>
+#include <QScreen>
+#include <QTextEdit>
+#include <QTimer>
 #include <KisAbrStorage.h>
 #include <KisAslStorage.h>
 #include <KisResourceStorage.h>
+#include <KoToolManager.h>
+#include "KisIOSWindowHelper.h"
 #endif
 #include <QLibraryInfo>
 #include <QLocale>
@@ -163,6 +172,107 @@ static void initIosStaticResources()
     Q_INIT_RESOURCE(polyline);
     Q_INIT_RESOURCE(tool_transform);
 }
+
+/**
+ * Global iPadOS event filter:
+ * 1. Blocks the iOS software keyboard unless focus is on a real text input widget
+ *    (QLineEdit, QTextEdit, QPlainTextEdit) or Krita's SvgTextTool is active.
+ * 2. Clamps QMenu / Qt::Popup windows strictly inside the live UIWindowScene bounds
+ *    so menus never appear off-screen or require shrinking the window to fix placement.
+ */
+class KisIOSTouchAndKeyboardFilter : public QObject
+{
+public:
+    explicit KisIOSTouchAndKeyboardFilter(QObject *parent = nullptr)
+        : QObject(parent)
+    {}
+
+    static bool isTextInputWidget(const QWidget *w)
+    {
+        if (!w) {
+            return false;
+        }
+        if (qobject_cast<const QLineEdit *>(w) ||
+            qobject_cast<const QTextEdit *>(w) ||
+            qobject_cast<const QPlainTextEdit *>(w)) {
+            return true;
+        }
+        if (KoToolManager::instance() &&
+            KoToolManager::instance()->activeToolId() == QLatin1String("SvgTextTool")) {
+            // Allow keyboard on canvas only when actively typing with the Text Tool
+            if (w->inherits("KisOpenGLCanvas2") || w->inherits("KisQPainterCanvas")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static void clampPopupToScene(QWidget *popup)
+    {
+        if (!popup || !popup->isVisible()) {
+            return;
+        }
+        QRect bounds = KisIOSWindowHelper::currentWindowSceneBounds();
+        if (!bounds.isValid() || bounds.width() <= 200 || bounds.height() <= 200) {
+            if (QScreen *scr = QGuiApplication::primaryScreen()) {
+                bounds = scr->availableGeometry();
+            }
+        }
+        if (!bounds.isValid()) {
+            return;
+        }
+        // Keep menus clear of the iPad status bar and bottom home indicator
+        const QRect safe = bounds.adjusted(4, 24, -4, -12);
+        QRect r = popup->geometry();
+        if (r.width() > safe.width()) {
+            r.setWidth(safe.width());
+        }
+        if (r.height() > safe.height()) {
+            r.setHeight(safe.height());
+        }
+        if (r.right() > safe.right()) {
+            r.moveRight(safe.right());
+        }
+        if (r.left() < safe.left()) {
+            r.moveLeft(safe.left());
+        }
+        if (r.bottom() > safe.bottom()) {
+            r.moveBottom(safe.bottom());
+        }
+        if (r.top() < safe.top()) {
+            r.moveTop(safe.top());
+        }
+        if (r != popup->geometry()) {
+            popup->setGeometry(r);
+        }
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == QEvent::RequestSoftwareInputPanel) {
+            const QWidget *target = qobject_cast<const QWidget *>(watched);
+            const QWidget *focused = QApplication::focusWidget();
+            if (!isTextInputWidget(target) && !isTextInputWidget(focused)) {
+                if (QInputMethod *im = QGuiApplication::inputMethod()) {
+                    im->hide();
+                }
+                event->ignore();
+                return true;
+            }
+        } else if (event->type() == QEvent::Show) {
+            if (QWidget *w = qobject_cast<QWidget *>(watched)) {
+                if (qobject_cast<QMenu *>(w) || (w->windowFlags() & Qt::Popup)) {
+                    QPointer<QWidget> guard(w);
+                    QTimer::singleShot(0, w, [guard]() {
+                        clampPopupToScene(guard.data());
+                    });
+                }
+            }
+        }
+        return QObject::eventFilter(watched, event);
+    }
+};
 #endif
 
 #ifdef Q_OS_WIN
@@ -894,6 +1004,9 @@ if (!qEnvironmentVariableIsEmpty("KRITA_OPENGL_DEBUG")) {
     KisApplication::setAttribute(Qt::AA_DisableWindowContextHelpButton);
 #endif
     app.installEventFilter(KisQtWidgetsTweaker::instance());
+#ifdef Q_OS_IOS
+    app.installEventFilter(new KisIOSTouchAndKeyboardFilter(&app));
+#endif
     app.setDesktopFileName(QStringLiteral("org.kde.krita"));
 
     if (!args.noSplash()) {

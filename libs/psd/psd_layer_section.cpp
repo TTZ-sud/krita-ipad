@@ -675,7 +675,8 @@ void PSDLayerMaskSection::writePsdImpl(QIODevice &io, KisNodeSP rootLayer, psd_c
                 const bool nodeLocked = node->userLocked();
                 const KoColorSpace *colorSpace = node->colorSpace();
                 const quint8 nodeOpacity = node->opacity();
-                const quint8 nodeClipping = 0;
+                const KisLayer *kisLayer = qobject_cast<const KisLayer *>(node.data());
+                const quint8 nodeClipping = (kisLayer && kisLayer->alphaChannelDisabled()) ? 1 : 0;
                 const int nodeLabelColor = node->colorLabelIndex();
                 const KisPaintLayer *paintLayer = qobject_cast<KisPaintLayer *>(node.data());
                 const bool alphaLocked = (paintLayer && paintLayer->alphaLocked());
@@ -1065,7 +1066,8 @@ void PSDLayerMaskSection::writeTiffImpl(QIODevice &io, KisNodeSP rootLayer, psd_
                 const bool nodeVisible = node->visible();
                 const KoColorSpace *colorSpace = node->colorSpace();
                 const quint8 nodeOpacity = node->opacity();
-                const quint8 nodeClipping = 0;
+                const KisLayer *kisLayer = qobject_cast<const KisLayer *>(node.data());
+                const quint8 nodeClipping = (kisLayer && kisLayer->alphaChannelDisabled()) ? 1 : 0;
                 const int nodeLabelColor = node->colorLabelIndex();
                 const KisPaintLayer *paintLayer = qobject_cast<KisPaintLayer *>(node.data());
                 const bool alphaLocked = (paintLayer && paintLayer->alphaLocked());

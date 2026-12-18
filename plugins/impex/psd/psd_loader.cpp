@@ -657,24 +657,36 @@ KisImportExportErrorCode PSDLoader::decode(QIODevice &io)
                     return ImportExportCodes::FileFormatIncorrect;
                 }
             }
-            if (layerRecord->clipping != 0) {
-                layer->disableAlphaChannel(true);
-            }
             layer->setCompositeOpId(psd_blendmode_to_composite_op(layerRecord->blendModeKey, layerRecord->saiBlendMode));
-
             layer->setColorLabelIndex(layerRecord->labelColor);
 
             const QDomDocument &styleXml = layerRecord->infoBlocks.layerStyleXml;
-
             if (!styleXml.isNull()) {
                 allStylesXml << LayerStyleMapping(styleXml, layer);
             }
 
-            if (!groupStack.isEmpty()) {
-                m_image->addNode(layer, groupStack.top());
-            }
-            else {
-                m_image->addNode(layer, m_image->root());
+            const bool isClipped = (layerRecord->clipping != 0);
+            KisNodeSP targetParent = !groupStack.isEmpty() ? KisNodeSP(groupStack.top()) : KisNodeSP(m_image->root());
+
+            if (isClipped && targetParent && targetParent->lastChild()) {
+                // Photoshop Clipping Mask -> 1:1 editable Krita Clipping Group:
+                // Wrap the base layer + consecutive clipped layers into a non-pass-through
+                // KisGroupLayer so Inherit Alpha clips strictly to the base layer (not Background).
+                KisNodeSP lastSibling = targetParent->lastChild();
+                KisGroupLayerSP clipGroup = qobject_cast<KisGroupLayer *>(lastSibling.data());
+                if (!clipGroup || !clipGroup->name().endsWith(QLatin1String(" [Clipping]"))) {
+                    clipGroup = new KisGroupLayer(m_image,
+                                                  lastSibling->name() + QStringLiteral(" [Clipping]"),
+                                                  OPACITY_OPAQUE_U8);
+                    clipGroup->setPassThroughMode(false);
+                    m_image->addNode(clipGroup, targetParent, lastSibling);
+                    m_image->removeNode(lastSibling);
+                    m_image->addNode(lastSibling, clipGroup);
+                }
+                layer->disableAlphaChannel(true);
+                m_image->addNode(layer, clipGroup);
+            } else {
+                m_image->addNode(layer, targetParent);
             }
             layer->setVisible(layerRecord->visible);
             layer->setUserLocked(layerRecord->userLocked);

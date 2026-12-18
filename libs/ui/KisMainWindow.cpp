@@ -50,7 +50,9 @@
 #include <QSettings>
 #ifdef Q_OS_IOS
 #include "KisIOSWindowHelper.h"
+#include <QScrollArea>
 #include <QWindow>
+#include "kis_zoom_manager.h"
 #endif
 
 #include <kactioncollection.h>
@@ -827,9 +829,23 @@ KisMainWindow::KisMainWindow(QUuid uuid)
 
         auto prepDock = [](QDockWidget *d, int minW) {
             if (!d) return;
-            d->setMinimumWidth(minW);
-            if (d->widget()) {
-                d->widget()->setMinimumWidth(qMax(40, minW - 8));
+            // Relax oversized desktop minimum widths so users can smoothly drag panels
+            // narrower OR wider on iPad and content reflows/scales with the panel.
+            d->setMinimumSize(qMin(minW, 96), 72);
+            d->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+            if (QWidget *content = d->widget()) {
+                content->setMinimumSize(qMin(minW, 88), 64);
+                content->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+                const QList<QScrollArea *> scrollAreas = content->findChildren<QScrollArea *>();
+                for (QScrollArea *sa : scrollAreas) {
+                    sa->setWidgetResizable(true);
+                }
+                const QList<QWidget *> children = content->findChildren<QWidget *>();
+                for (QWidget *cw : children) {
+                    if (cw->minimumWidth() > 140) {
+                        cw->setMinimumWidth(96);
+                    }
+                }
             }
             d->setVisible(true);
         };
@@ -1036,6 +1052,22 @@ KisMainWindow::KisMainWindow(QUuid uuid)
         }
 
         KisConfig initCfg(false);
+        // Always relax oversized desktop minimum sizes on all dockers so touch resizing works smoothly
+        for (QDockWidget *dock : dockWidgets()) {
+            if (!dock) continue;
+            if (dock->minimumWidth() > 120) {
+                dock->setMinimumWidth(84);
+            }
+            if (QWidget *content = dock->widget()) {
+                if (content->minimumWidth() > 120) {
+                    content->setMinimumWidth(76);
+                }
+                const QList<QScrollArea *> scrollAreas = content->findChildren<QScrollArea *>();
+                for (QScrollArea *sa : scrollAreas) {
+                    sa->setWidgetResizable(true);
+                }
+            }
+        }
         if (!initCfg.readEntry("iPadPhotoshopLayoutV2", false)) {
             applyIPadPhotoshopLayout();
             initCfg.writeEntry("iPadPhotoshopLayoutV2", true);
@@ -1113,6 +1145,18 @@ void KisMainWindow::addView(KisView *view, QMdiSubWindow *subWindow)
 
     showView(view, subWindow);
     Q_EMIT restoringDone();
+
+#ifdef Q_OS_IOS
+    // Auto-center and fit newly opened or created projects inside the iPad viewport
+    if (view) {
+        QPointer<KisView> viewGuard(view);
+        QTimer::singleShot(140, view, [viewGuard]() {
+            if (viewGuard && viewGuard->zoomManager()) {
+                viewGuard->zoomManager()->slotZoomToFit();
+            }
+        });
+    }
+#endif
 
 //    QTabBar *tabBar = d->findTabBarHACK();
 //    Q_FOREACH(QObject *c, tabBar->children()) {
