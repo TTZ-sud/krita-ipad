@@ -69,6 +69,7 @@
 #include "KisApplicationArguments.h"
 #include "KisDocument.h"
 #include "KisPart.h"
+#include "KisViewManager.h"
 #include "KisUiFont.h"
 #include "input/KisQtWidgetsTweaker.h"
 #include "kis_splash_screen.h"
@@ -197,11 +198,15 @@ public:
             qobject_cast<const QPlainTextEdit *>(w)) {
             return true;
         }
-        if (KoToolManager::instance() &&
-            KoToolManager::instance()->activeToolId() == QLatin1String("SvgTextTool")) {
-            // Allow keyboard on canvas only when actively typing with the Text Tool
-            if (w->inherits("KisOpenGLCanvas2") || w->inherits("KisQPainterCanvas")) {
-                return true;
+        if (KisPart::exists()) {
+            if (KisMainWindow *mw = KisPart::instance()->currentMainwindow()) {
+                if (mw->viewManager() && mw->viewManager()->toolManager() &&
+                    mw->viewManager()->toolManager()->activeToolId() == QLatin1String("SvgTextTool")) {
+                    // Allow keyboard on canvas only when actively typing with the Text Tool
+                    if (w->inherits("KisOpenGLCanvas2") || w->inherits("KisQPainterCanvas")) {
+                        return true;
+                    }
+                }
             }
         }
         return false;
