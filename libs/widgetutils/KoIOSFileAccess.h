@@ -7,6 +7,7 @@
 
 #include <QString>
 #include <QStringList>
+#include <functional>
 #include <kritawidgetutils_export.h>
 
 namespace KoIOSFileAccess {
@@ -23,6 +24,13 @@ namespace KoIOSFileAccess {
  */
 KRITAWIDGETUTILS_EXPORT QString stageSecurityScopedFileForRead(const QString &inputPath);
 KRITAWIDGETUTILS_EXPORT QStringList stageSecurityScopedFilesForRead(const QStringList &inputPaths);
+
+/**
+ * Presents the native iPadOS Photos picker (PHPickerViewController) allowing multi-image
+ * selection from the user's Photos library, copies the chosen images into Krita's local
+ * cache, and invokes `callback` on the main thread with the local file paths.
+ */
+KRITAWIDGETUTILS_EXPORT void pickPhotosFromLibrary(std::function<void(const QStringList &)> callback);
 
 } // namespace KoIOSFileAccess
 

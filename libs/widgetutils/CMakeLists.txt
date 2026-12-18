@@ -150,7 +150,17 @@ endif ()
 if (APPLE)
     find_library(FOUNDATION_LIBRARY Foundation)
     set(KRITA_WIDGET_UTILS_EXTRA_LIBS ${KRITA_WIDGET_UTILS_EXTRA_LIBS} ${FOUNDATION_LIBRARY})
-    if (NOT IOS)
+    if (IOS)
+        find_library(UIKIT_LIBRARY UIKit)
+        find_library(PHOTOSUI_LIBRARY PhotosUI)
+        find_library(UTT_LIBRARY UniformTypeIdentifiers)
+        set(KRITA_WIDGET_UTILS_EXTRA_LIBS
+            ${KRITA_WIDGET_UTILS_EXTRA_LIBS}
+            ${UIKIT_LIBRARY}
+            ${PHOTOSUI_LIBRARY}
+            ${UTT_LIBRARY}
+        )
+    else()
         target_include_directories(kritawidgetutils PRIVATE
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../macosutils>
         )

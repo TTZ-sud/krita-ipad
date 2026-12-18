@@ -186,17 +186,44 @@ class KisIOSTouchAndKeyboardFilter : public QObject
 public:
     explicit KisIOSTouchAndKeyboardFilter(QObject *parent = nullptr)
         : QObject(parent)
-    {}
+    {
+        // Qt 6's QIOSInputContext triggers UIKit becomeFirstResponder on focusObjectChanged
+        // without necessarily sending QEvent::RequestSoftwareInputPanel. Intercept focus changes
+        // globally and immediately disable IME + dismiss the iOS keyboard for non-text widgets.
+        connect(qApp, &QGuiApplication::focusObjectChanged, this, [](QObject *focusObj) {
+            QWidget *w = qobject_cast<QWidget *>(focusObj);
+            if (!isTextInputWidget(w)) {
+                if (w) {
+                    w->setAttribute(Qt::WA_InputMethodEnabled, false);
+                }
+                if (QInputMethod *im = QGuiApplication::inputMethod()) {
+                    im->hide();
+                }
+                KisIOSWindowHelper::dismissKeyboard();
+            }
+        });
+    }
 
     static bool isTextInputWidget(const QWidget *w)
     {
         if (!w) {
             return false;
         }
-        if (qobject_cast<const QLineEdit *>(w) ||
-            qobject_cast<const QTextEdit *>(w) ||
-            qobject_cast<const QPlainTextEdit *>(w)) {
+        if (const QLineEdit *le = qobject_cast<const QLineEdit *>(w)) {
+            if (le->isReadOnly()) {
+                return false;
+            }
+            // Do not open the keyboard when tapping numeric slider spinboxes (Opacity/Size/etc.)
+            if (w->parentWidget() && w->parentWidget()->inherits("QAbstractSpinBox")) {
+                return false;
+            }
             return true;
+        }
+        if (const QTextEdit *te = qobject_cast<const QTextEdit *>(w)) {
+            return !te->isReadOnly();
+        }
+        if (const QPlainTextEdit *pte = qobject_cast<const QPlainTextEdit *>(w)) {
+            return !pte->isReadOnly();
         }
         if (KisPart::exists()) {
             if (KisMainWindow *mw = KisPart::instance()->currentMainwindow()) {
@@ -217,11 +244,12 @@ public:
         if (!popup || !popup->isVisible()) {
             return;
         }
-        QRect bounds = KisIOSWindowHelper::currentWindowSceneBounds();
+        QRect bounds;
+        if (QScreen *scr = popup->screen() ? popup->screen() : QGuiApplication::primaryScreen()) {
+            bounds = scr->availableGeometry();
+        }
         if (!bounds.isValid() || bounds.width() <= 200 || bounds.height() <= 200) {
-            if (QScreen *scr = QGuiApplication::primaryScreen()) {
-                bounds = scr->availableGeometry();
-            }
+            bounds = KisIOSWindowHelper::currentWindowSceneBounds();
         }
         if (!bounds.isValid()) {
             return;
@@ -255,17 +283,36 @@ public:
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
-        if (event->type() == QEvent::RequestSoftwareInputPanel) {
-            const QWidget *target = qobject_cast<const QWidget *>(watched);
-            const QWidget *focused = QApplication::focusWidget();
+        const QEvent::Type et = event->type();
+        if (et == QEvent::RequestSoftwareInputPanel) {
+            QWidget *target = qobject_cast<QWidget *>(watched);
+            QWidget *focused = QApplication::focusWidget();
             if (!isTextInputWidget(target) && !isTextInputWidget(focused)) {
+                if (target) {
+                    target->setAttribute(Qt::WA_InputMethodEnabled, false);
+                }
                 if (QInputMethod *im = QGuiApplication::inputMethod()) {
                     im->hide();
                 }
+                KisIOSWindowHelper::dismissKeyboard();
                 event->ignore();
                 return true;
             }
-        } else if (event->type() == QEvent::Show) {
+        } else if (et == QEvent::FocusIn || et == QEvent::MouseButtonPress) {
+            if (QWidget *w = qobject_cast<QWidget *>(watched)) {
+                if (!isTextInputWidget(w)) {
+                    if (w->testAttribute(Qt::WA_InputMethodEnabled)) {
+                        w->setAttribute(Qt::WA_InputMethodEnabled, false);
+                    }
+                    if (et == QEvent::FocusIn) {
+                        if (QInputMethod *im = QGuiApplication::inputMethod()) {
+                            im->hide();
+                        }
+                        KisIOSWindowHelper::dismissKeyboard();
+                    }
+                }
+            }
+        } else if (et == QEvent::Show) {
             if (QWidget *w = qobject_cast<QWidget *>(watched)) {
                 if (qobject_cast<QMenu *>(w) || (w->windowFlags() & Qt::Popup)) {
                     QPointer<QWidget> guard(w);

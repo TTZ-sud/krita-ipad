@@ -758,16 +758,20 @@ KisMainWindow::KisMainWindow(QUuid uuid)
 
     // Full-screen iPad window fit + automatic iPadOS 26 UIWindowScene / Split View / Stage Manager adaptation
     auto fitToIPadScreen = [this](const QRect &explicitBounds = QRect()) {
+        KisIOSWindowHelper::syncRootViewBounds();
+        QScreen *scr = (windowHandle() && windowHandle()->screen())
+            ? windowHandle()->screen()
+            : QGuiApplication::primaryScreen();
         QRect avail = explicitBounds;
         if (!avail.isValid() || avail.width() <= 200 || avail.height() <= 200) {
-            avail = KisIOSWindowHelper::currentWindowSceneBounds();
-        }
-        if (!avail.isValid() || avail.width() <= 200 || avail.height() <= 200) {
-            if (QScreen *scr = QGuiApplication::primaryScreen()) {
+            if (scr) {
                 avail = scr->availableGeometry();
             }
         }
         if (avail.isValid() && avail.width() > 200 && avail.height() > 200) {
+            if (!(windowState() & Qt::WindowMaximized)) {
+                setWindowState(windowState() | Qt::WindowMaximized);
+            }
             if (geometry() != avail) {
                 setGeometry(avail);
                 if (QWindow *wh = windowHandle()) {
@@ -788,6 +792,9 @@ KisMainWindow::KisMainWindow(QUuid uuid)
     if (QScreen *scr = QGuiApplication::primaryScreen()) {
         connect(scr, &QScreen::availableGeometryChanged, this, [fitToIPadScreen](const QRect &r) {
             fitToIPadScreen(r);
+        });
+        connect(scr, &QScreen::geometryChanged, this, [fitToIPadScreen](const QRect &) {
+            fitToIPadScreen();
         });
         connect(scr, &QScreen::orientationChanged, this, [fitToIPadScreen](Qt::ScreenOrientation) {
             fitToIPadScreen();
@@ -827,14 +834,31 @@ KisMainWindow::KisMainWindow(QUuid uuid)
             }
         }
 
-        auto prepDock = [](QDockWidget *d, int minW) {
+        // Proportion widths cleanly to iPad screen so the center canvas ALWAYS gets ~48-55% width,
+        // matching the ideal studio layout: ToolBox (far left) | Brush Presets / Reference Board
+        // (inner left) | Canvas (center) | Layers (inner right) | Color Wheel + Tool Options (far right).
+        QScreen *scr = (windowHandle() && windowHandle()->screen())
+            ? windowHandle()->screen()
+            : QGuiApplication::primaryScreen();
+        const int screenW = scr ? scr->availableGeometry().width() : 1080;
+        const int screenH = scr ? scr->availableGeometry().height() : 810;
+        const int toolBoxW   = (screenW < 1050) ? 42 : 44;
+        const int leftBrushW = qBound(145, screenW * 15 / 100, 185);
+        const int layersW    = qBound(150, screenW * 16 / 100, 190);
+        const int colorW     = qBound(160, screenW * 17 / 100, 200);
+
+        QList<QPointer<QDockWidget>> boundedDocks;
+        auto prepDock = [&boundedDocks](QDockWidget *d, int minW, int targetW) {
             if (!d) return;
-            // Relax oversized desktop minimum widths so users can smoothly drag panels
-            // narrower OR wider on iPad and content reflows/scales with the panel.
-            d->setMinimumSize(qMin(minW, 96), 72);
-            d->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+            // Relax oversized desktop minimum widths so Qt does not force Brush Presets / Layers
+            // to crush the canvas, and temporarily cap maximumWidth during layout commit so
+            // resizeDocks actually shrinks them to targetW.
+            d->setMinimumSize(qMin(minW, 42), 64);
+            d->setMaximumWidth(targetW);
+            d->setMaximumHeight(QWIDGETSIZE_MAX);
+            boundedDocks.append(d);
             if (QWidget *content = d->widget()) {
-                content->setMinimumSize(qMin(minW, 88), 64);
+                content->setMinimumSize(qMin(minW, 40), 56);
                 content->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
                 const QList<QScrollArea *> scrollAreas = content->findChildren<QScrollArea *>();
                 for (QScrollArea *sa : scrollAreas) {
@@ -842,8 +866,8 @@ KisMainWindow::KisMainWindow(QUuid uuid)
                 }
                 const QList<QWidget *> children = content->findChildren<QWidget *>();
                 for (QWidget *cw : children) {
-                    if (cw->minimumWidth() > 140) {
-                        cw->setMinimumWidth(96);
+                    if (cw->minimumWidth() > 72) {
+                        cw->setMinimumWidth(0);
                     }
                 }
             }
@@ -852,18 +876,18 @@ KisMainWindow::KisMainWindow(QUuid uuid)
 
         // Far Left: narrow ToolBox strip; Inner Left: Brush Presets (tabbed with Reference Board)
         if (toolBoxDock) {
-            prepDock(toolBoxDock, 44);
+            prepDock(toolBoxDock, 40, toolBoxW);
             addDockWidget(Qt::LeftDockWidgetArea, toolBoxDock);
         }
         if (presetsDock) {
-            prepDock(presetsDock, 150);
+            prepDock(presetsDock, 120, leftBrushW);
             addDockWidget(Qt::LeftDockWidgetArea, presetsDock);
             if (toolBoxDock) {
                 splitDockWidget(toolBoxDock, presetsDock, Qt::Horizontal);
             }
         }
         if (refBoardDock) {
-            prepDock(refBoardDock, 150);
+            prepDock(refBoardDock, 120, leftBrushW);
             addDockWidget(Qt::LeftDockWidgetArea, refBoardDock);
             if (presetsDock) {
                 tabifyDockWidget(presetsDock, refBoardDock);
@@ -873,18 +897,18 @@ KisMainWindow::KisMainWindow(QUuid uuid)
 
         // Right: Layers on inner right, Color Wheel (top) + Tool Options (bottom) on far right
         if (layersDock) {
-            prepDock(layersDock, 155);
+            prepDock(layersDock, 120, layersW);
             addDockWidget(Qt::RightDockWidgetArea, layersDock);
         }
         if (colorDock) {
-            prepDock(colorDock, 165);
+            prepDock(colorDock, 130, colorW);
             addDockWidget(Qt::RightDockWidgetArea, colorDock);
             if (layersDock) {
                 splitDockWidget(layersDock, colorDock, Qt::Horizontal);
             }
         }
         if (toolOptionsDock) {
-            prepDock(toolOptionsDock, 165);
+            prepDock(toolOptionsDock, 130, colorW);
             addDockWidget(Qt::RightDockWidgetArea, toolOptionsDock);
             if (colorDock) {
                 splitDockWidget(colorDock, toolOptionsDock, Qt::Vertical);
@@ -893,18 +917,10 @@ KisMainWindow::KisMainWindow(QUuid uuid)
             }
         }
 
-        // Proportion widths cleanly to iPad screen so canvas stays wide and balanced
-        const int screenW = QGuiApplication::primaryScreen()
-            ? QGuiApplication::primaryScreen()->availableGeometry().width()
-            : 1024;
-        const int leftBrushW = qBound(155, screenW / 6, 195);
-        const int layersW = qBound(160, screenW / 6, 195);
-        const int colorW = qBound(170, screenW / 5, 215);
-
         if (toolBoxDock && presetsDock) {
-            resizeDocks({toolBoxDock, presetsDock}, {46, leftBrushW}, Qt::Horizontal);
+            resizeDocks({toolBoxDock, presetsDock}, {toolBoxW, leftBrushW}, Qt::Horizontal);
         } else if (toolBoxDock) {
-            resizeDocks({toolBoxDock}, {46}, Qt::Horizontal);
+            resizeDocks({toolBoxDock}, {toolBoxW}, Qt::Horizontal);
         }
         if (layersDock && colorDock) {
             resizeDocks({layersDock, colorDock}, {layersW, colorW}, Qt::Horizontal);
@@ -912,11 +928,18 @@ KisMainWindow::KisMainWindow(QUuid uuid)
             resizeDocks({colorDock}, {colorW}, Qt::Horizontal);
         }
         if (colorDock && toolOptionsDock) {
-            const int screenH = QGuiApplication::primaryScreen()
-                ? QGuiApplication::primaryScreen()->availableGeometry().height()
-                : 768;
-            resizeDocks({colorDock, toolOptionsDock}, {screenH / 2, screenH / 2}, Qt::Vertical);
+            resizeDocks({colorDock, toolOptionsDock}, {screenH * 52 / 100, screenH * 48 / 100}, Qt::Vertical);
         }
+
+        // Release temporary maximumWidth caps after Qt commits the dock geometry so the user
+        // can freely drag-resize any panel wider or narrower afterwards.
+        QTimer::singleShot(150, this, [boundedDocks]() {
+            for (const QPointer<QDockWidget> &d : boundedDocks) {
+                if (d) {
+                    d->setMaximumWidth(QWIDGETSIZE_MAX);
+                }
+            }
+        });
     };
 
     // Add iPad UI Scale & Reset Photoshop Layout controls to the menu bar
@@ -977,6 +1000,19 @@ KisMainWindow::KisMainWindow(QUuid uuid)
                 for (QDockWidget *d : sideDocks) {
                     if (d) d->setVisible(true);
                 }
+                QList<QPointer<QDockWidget>> resized;
+                auto applyTargetW = [&resized](QDockWidget *d, int w) {
+                    if (!d) return;
+                    d->setMinimumWidth(qMin(w, 80));
+                    d->setMaximumWidth(w);
+                    resized.append(d);
+                };
+                applyTargetW(presetsDock, brushW);
+                applyTargetW(refDock, brushW);
+                applyTargetW(layersDock, layersW);
+                applyTargetW(colorDock, colorW);
+                applyTargetW(toolOptDock, colorW);
+
                 if (presetsDock) {
                     resizeDocks({presetsDock}, {brushW}, Qt::Horizontal);
                 }
@@ -985,6 +1021,11 @@ KisMainWindow::KisMainWindow(QUuid uuid)
                 } else if (colorDock) {
                     resizeDocks({colorDock}, {colorW}, Qt::Horizontal);
                 }
+                QTimer::singleShot(150, this, [resized]() {
+                    for (const QPointer<QDockWidget> &d : resized) {
+                        if (d) d->setMaximumWidth(QWIDGETSIZE_MAX);
+                    }
+                });
             };
             connect(panelSizeMenu->addAction(i18n("Compact Panels (Max Canvas)")), &QAction::triggered, this, [applyPanelWidthPreset]() {
                 applyPanelWidthPreset(145, 150, 165, false);
@@ -1000,42 +1041,45 @@ KisMainWindow::KisMainWindow(QUuid uuid)
                 applyPanelWidthPreset(0, 0, 0, true);
             });
 
-            // Modernize UI toggle (clean, restrained professional studio palette — switchable back anytime)
-            QAction *modernUiAct = ipadMenu->addAction(i18n("Modernize UI (Clean Studio Style)"));
+            // Modernize UI toggle (1:1 English ideal studio layout + restrained flat dark styling — switchable back anytime)
+            QAction *modernUiAct = ipadMenu->addAction(i18n("Modernize UI (Ideal Studio Layout)"));
             modernUiAct->setCheckable(true);
             modernUiAct->setChecked(displayRc.value(QStringLiteral("iPadModernizeUI"), false).toBool());
-            connect(modernUiAct, &QAction::toggled, this, [configPath](bool enabled) {
+            connect(modernUiAct, &QAction::toggled, this, [configPath, applyIPadPhotoshopLayout](bool enabled) {
                 QSettings rc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
                 rc.setValue(QStringLiteral("iPadModernizeUI"), enabled);
                 rc.sync();
                 const QString baseTouchQss = QStringLiteral(
-                    "QMainWindow::separator { width: 14px; height: 14px; background: #26262a; border: 1px solid #35353b; }"
+                    "QMainWindow::separator { width: 10px; height: 10px; background: #1e1e22; border: 1px solid #2b2b30; }"
                     "QMainWindow::separator:hover { background: #4a9eff; }"
-                    "QTabBar::tab { min-height: 30px; padding: 4px 12px; }"
-                    "QMenu::item { padding: 8px 26px 8px 14px; }"
-                    "QMenuBar::item { padding: 7px 12px; }"
-                    "QDockWidget::title { padding: 6px 10px; }"
+                    "QTabBar::tab { min-height: 26px; padding: 3px 10px; }"
+                    "QMenu::item { padding: 7px 24px 7px 14px; }"
+                    "QMenuBar::item { padding: 6px 10px; }"
+                    "QDockWidget::title { padding: 5px 8px; }"
                 );
                 if (enabled) {
                     qApp->setStyleSheet(baseTouchQss + QStringLiteral(
-                        "QMainWindow, QDialog { background-color: #1e1e21; color: #e2e2e6; }"
-                        "QMenuBar { background-color: #18181b; color: #dcdce0; border-bottom: 1px solid #2c2c31; }"
-                        "QMenuBar::item:selected { background-color: #2c2c32; border-radius: 4px; }"
-                        "QMenu { background-color: #222226; color: #e2e2e6; border: 1px solid #38383f; padding: 4px; }"
-                        "QMenu::item:selected { background-color: #36363e; border-radius: 4px; }"
-                        "QToolBar { background-color: #1c1c1f; border: none; border-bottom: 1px solid #2b2b30; spacing: 4px; padding: 2px 4px; }"
-                        "QDockWidget { color: #d8d8de; titlebar-close-icon: none; }"
-                        "QDockWidget::title { background-color: #232327; border-bottom: 1px solid #2e2e34; font-weight: 500; }"
-                        "QTabBar::tab { background-color: #202024; color: #a6a6b0; border: none; border-bottom: 2px solid transparent; margin-right: 2px; }"
-                        "QTabBar::tab:selected { background-color: #28282d; color: #f0f0f4; border-bottom: 2px solid #d0d0d8; }"
-                        "QPushButton, QToolButton { background-color: #2a2a30; color: #e4e4e8; border: 1px solid #3a3a42; border-radius: 4px; padding: 5px 10px; min-height: 24px; }"
-                        "QPushButton:hover, QToolButton:hover { background-color: #34343c; border-color: #4c4c56; }"
-                        "QPushButton:checked, QToolButton:checked { background-color: #3f3f49; border-color: #8a8a96; color: #ffffff; }"
-                        "QSlider::groove:horizontal { height: 4px; background: #36363d; border-radius: 2px; }"
-                        "QSlider::handle:horizontal { width: 18px; height: 18px; margin: -7px 0; background: #d6d6dc; border: 1px solid #18181b; border-radius: 9px; }"
-                        "QScrollBar:vertical { background: #1c1c1f; width: 10px; margin: 0; }"
-                        "QScrollBar::handle:vertical { background: #3c3c44; min-height: 28px; border-radius: 5px; }"
+                        "QMainWindow, QDialog { background-color: #141416; color: #dcdce2; }"
+                        "QMenuBar { background-color: #141416; color: #d4d4da; border-bottom: 1px solid #26262b; }"
+                        "QMenuBar::item:selected { background-color: #26262c; border-radius: 3px; }"
+                        "QMenu { background-color: #1d1d21; color: #e0e0e6; border: 1px solid #323239; padding: 3px; }"
+                        "QMenu::item:selected { background-color: #303038; border-radius: 3px; }"
+                        "QToolBar { background-color: #18181b; border: none; border-bottom: 1px solid #26262b; spacing: 3px; padding: 2px 4px; }"
+                        "QDockWidget { background-color: #1b1b1e; color: #d6d6dc; titlebar-close-icon: none; }"
+                        "QDockWidget::title { background-color: #1f1f23; border-bottom: 1px solid #2a2a30; font-weight: 500; }"
+                        "QTabBar::tab { background-color: #18181b; color: #9c9ca6; border: none; border-bottom: 2px solid transparent; margin-right: 1px; }"
+                        "QTabBar::tab:selected { background-color: #222227; color: #ededf2; border-bottom: 2px solid #c8c8d0; }"
+                        "QPushButton, QToolButton { background-color: #242429; color: #e2e2e8; border: 1px solid #34343c; border-radius: 4px; padding: 4px 8px; min-height: 22px; }"
+                        "QPushButton:hover, QToolButton:hover { background-color: #2e2e35; border-color: #464650; }"
+                        "QPushButton:checked, QToolButton:checked { background-color: #3a3a44; border-color: #82828e; color: #ffffff; }"
+                        "QListView, QTreeView { background-color: #19191c; alternate-background-color: #1d1d21; border: 1px solid #28282e; }"
+                        "QSlider::groove:horizontal { height: 4px; background: #323239; border-radius: 2px; }"
+                        "QSlider::handle:horizontal { width: 16px; height: 16px; margin: -6px 0; background: #d4d4dc; border: 1px solid #141416; border-radius: 8px; }"
+                        "QScrollBar:vertical { background: #18181b; width: 8px; margin: 0; }"
+                        "QScrollBar::handle:vertical { background: #383840; min-height: 24px; border-radius: 4px; }"
                     ));
+                    // Snap immediately to the 1:1 English ideal studio layout
+                    applyIPadPhotoshopLayout();
                 } else {
                     qApp->setStyleSheet(baseTouchQss);
                 }
@@ -1055,12 +1099,12 @@ KisMainWindow::KisMainWindow(QUuid uuid)
         // Always relax oversized desktop minimum sizes on all dockers so touch resizing works smoothly
         for (QDockWidget *dock : dockWidgets()) {
             if (!dock) continue;
-            if (dock->minimumWidth() > 120) {
-                dock->setMinimumWidth(84);
+            if (dock->minimumWidth() > 96) {
+                dock->setMinimumWidth(72);
             }
             if (QWidget *content = dock->widget()) {
-                if (content->minimumWidth() > 120) {
-                    content->setMinimumWidth(76);
+                if (content->minimumWidth() > 96) {
+                    content->setMinimumWidth(64);
                 }
                 const QList<QScrollArea *> scrollAreas = content->findChildren<QScrollArea *>();
                 for (QScrollArea *sa : scrollAreas) {
@@ -1068,9 +1112,9 @@ KisMainWindow::KisMainWindow(QUuid uuid)
                 }
             }
         }
-        if (!initCfg.readEntry("iPadPhotoshopLayoutV2", false)) {
+        if (!initCfg.readEntry("iPadPhotoshopLayoutV3", false)) {
             applyIPadPhotoshopLayout();
-            initCfg.writeEntry("iPadPhotoshopLayoutV2", true);
+            initCfg.writeEntry("iPadPhotoshopLayoutV3", true);
             initCfg.writeEntry("iPadWorkspaceInitialized", true);
         }
     });

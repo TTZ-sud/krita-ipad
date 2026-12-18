@@ -71,6 +71,66 @@ QRect currentWindowSceneBounds()
     }
 }
 
+void syncRootViewBounds()
+{
+    @autoreleasepool {
+        if (@available(iOS 13.0, *)) {
+            Class textEffectsCls = NSClassFromString(@"UITextEffectsWindow");
+            for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+                if (![scene isKindOfClass:[UIWindowScene class]]) {
+                    continue;
+                }
+                UIWindowScene *ws = (UIWindowScene *)scene;
+                if (ws.activationState != UISceneActivationStateForegroundActive &&
+                    ws.activationState != UISceneActivationStateForegroundInactive) {
+                    continue;
+                }
+                const CGRect sceneBounds = ws.coordinateSpace.bounds;
+                if (CGRectIsEmpty(sceneBounds)) {
+                    continue;
+                }
+                for (UIWindow *w in ws.windows) {
+                    if (w.hidden) {
+                        continue;
+                    }
+                    if (textEffectsCls && [w isKindOfClass:textEffectsCls]) {
+                        continue;
+                    }
+                    if (!CGRectEqualToRect(w.bounds, sceneBounds)) {
+                        w.frame = sceneBounds;
+                    }
+                    UIView *rootView = w.rootViewController.view;
+                    if (rootView && !CGRectEqualToRect(rootView.frame, w.bounds)) {
+                        rootView.frame = w.bounds;
+                        [rootView setNeedsLayout];
+                        [rootView layoutIfNeeded];
+                    }
+                }
+            }
+        }
+    }
+}
+
+void dismissKeyboard()
+{
+    @autoreleasepool {
+        [[UIApplication sharedApplication] sendAction:@selector(resignFirstResponder)
+                                                   to:nil
+                                                 from:nil
+                                             forEvent:nil];
+        if (@available(iOS 13.0, *)) {
+            for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+                if ([scene isKindOfClass:[UIWindowScene class]]) {
+                    UIWindowScene *ws = (UIWindowScene *)scene;
+                    for (UIWindow *w in ws.windows) {
+                        [w endEditing:YES];
+                    }
+                }
+            }
+        }
+    }
+}
+
 void installSceneGeometryObserver(QWidget *mainWindow, std::function<void(const QRect &)> onBoundsChanged)
 {
     if (!mainWindow || !onBoundsChanged) {
@@ -82,10 +142,11 @@ void installSceneGeometryObserver(QWidget *mainWindow, std::function<void(const 
         if (!guard) {
             return;
         }
-        const QRect r = currentWindowSceneBounds();
-        if (r.isValid() && r.width() > 200 && r.height() > 200) {
-            onBoundsChanged(r);
-        }
+        syncRootViewBounds();
+        // Pass an empty QRect so KisMainWindow always queries Qt's own
+        // QScreen::availableGeometry() (already scaled by QT_SCALE_FACTOR),
+        // rather than raw UIKit points which mismatch when UI Scale != 100%.
+        onBoundsChanged(QRect());
     };
 
     // Observe native UIKit lifecycle & orientation notifications so cold-launch

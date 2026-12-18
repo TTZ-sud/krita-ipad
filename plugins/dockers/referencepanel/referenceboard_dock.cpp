@@ -24,6 +24,9 @@
 #include <KoColor.h>
 #include <KoColorSpaceRegistry.h>
 #include <KoFileDialog.h>
+#ifdef Q_OS_IOS
+#include <KoIOSFileAccess.h>
+#endif
 
 ReferenceBoardCanvas::ReferenceBoardCanvas(QWidget *parent)
     : QWidget(parent)
@@ -219,7 +222,7 @@ void ReferenceBoardCanvas::paintEvent(QPaintEvent *)
         p.setPen(QColor(145, 145, 152));
         p.drawText(rect().adjusted(16, 16, -16, -16),
                    Qt::AlignCenter | Qt::TextWordWrap,
-                   i18n("Reference Board (PureRef-style)\n\nTap '+ Add' to import reference images.\nDrag images to arrange, drag corner to resize, drag background to pan."));
+                   i18n("Reference Board (PureRef-style)\n\nTap '+ Photos' or '+ Files' to import reference images.\nDrag images to arrange, drag corner to resize, drag background to pan."));
         return;
     }
 
@@ -368,18 +371,23 @@ ReferenceBoardDock::ReferenceBoardDock()
     vbox->setContentsMargins(2, 2, 2, 2);
     vbox->setSpacing(4);
 
-    // Row 1: Add, Pick Color, Fit, Zoom -, Zoom +
+    // Row 1: + Photos (iPad Photos library), + Files, Pick Color, Fit, Zoom -, Zoom +
     QHBoxLayout *row1 = new QHBoxLayout();
     row1->setSpacing(3);
-    QPushButton *btnAdd = new QPushButton(i18n("+ Add"), root);
+#ifdef Q_OS_IOS
+    QPushButton *btnPhotos = new QPushButton(i18n("+ Photos"), root);
+    btnPhotos->setToolTip(i18n("Choose reference images from the iPad Photos library"));
+    row1->addWidget(btnPhotos);
+#endif
+    QPushButton *btnAdd = new QPushButton(i18n("+ Files"), root);
     m_btnPickColor = new QPushButton(i18n("Pick"), root);
     m_btnPickColor->setCheckable(true);
     m_btnPickColor->setToolTip(i18n("Sample colors from reference images directly into Krita's foreground color"));
     QPushButton *btnFit = new QPushButton(i18n("Fit"), root);
     QPushButton *btnZoomOut = new QPushButton(QStringLiteral("-"), root);
     QPushButton *btnZoomIn = new QPushButton(QStringLiteral("+"), root);
-    btnZoomOut->setMaximumWidth(28);
-    btnZoomIn->setMaximumWidth(28);
+    btnZoomOut->setMaximumWidth(26);
+    btnZoomIn->setMaximumWidth(26);
 
     row1->addWidget(btnAdd);
     row1->addWidget(m_btnPickColor);
@@ -408,6 +416,9 @@ ReferenceBoardDock::ReferenceBoardDock()
     m_board = new ReferenceBoardCanvas(root);
     vbox->addWidget(m_board, 1);
 
+#ifdef Q_OS_IOS
+    connect(btnPhotos, &QPushButton::clicked, this, &ReferenceBoardDock::slotPickPhotos);
+#endif
     connect(btnAdd, &QPushButton::clicked, this, &ReferenceBoardDock::slotAddImages);
     connect(m_btnPickColor, &QPushButton::toggled, m_board, &ReferenceBoardCanvas::setColorPickMode);
     connect(btnFit, &QPushButton::clicked, m_board, &ReferenceBoardCanvas::fitAll);
@@ -447,6 +458,20 @@ void ReferenceBoardDock::slotAddImages()
     if (!files.isEmpty()) {
         m_board->addImages(files);
     }
+}
+
+void ReferenceBoardDock::slotPickPhotos()
+{
+#ifdef Q_OS_IOS
+    QPointer<ReferenceBoardCanvas> guard(m_board);
+    KoIOSFileAccess::pickPhotosFromLibrary([guard](const QStringList &paths) {
+        if (guard && !paths.isEmpty()) {
+            guard->addImages(paths);
+        }
+    });
+#else
+    slotAddImages();
+#endif
 }
 
 void ReferenceBoardDock::slotColorPicked(const QColor &color)

@@ -8,6 +8,7 @@
 
 #include <QEvent>
 #include <QMouseEvent>
+#include <QPersistentModelIndex>
 #include <QScroller>
 #include <QScrollBar>
 #include <QHelpEvent>
@@ -29,6 +30,7 @@ struct  Q_DECL_HIDDEN KisResourceItemListView::Private
     QSize requestedItemSize = QSize(56, 56);
 #ifdef Q_OS_IOS
     QPointF tapPressPos;
+    QPersistentModelIndex tapPressedIndex;
     bool tapTracking {false};
     bool tapExceededSlop {false};
 #endif
@@ -225,17 +227,38 @@ bool KisResourceItemListView::viewportEvent(QEvent *event)
     if (event->type() == QEvent::MouseButtonPress) {
         QMouseEvent *me = static_cast<QMouseEvent *>(event);
         m_d->tapPressPos = me->position();
+        m_d->tapPressedIndex = indexAt(me->position().toPoint());
         m_d->tapTracking = true;
         m_d->tapExceededSlop = false;
     } else if (event->type() == QEvent::MouseMove && m_d->tapTracking) {
         QMouseEvent *me = static_cast<QMouseEvent *>(event);
-        if ((me->position() - m_d->tapPressPos).manhattanLength() > 12.0) {
+        if ((me->position() - m_d->tapPressPos).manhattanLength() > 14.0) {
             m_d->tapExceededSlop = true;
         }
     } else if (event->type() == QEvent::MouseButtonRelease) {
+        const bool wasTracking = m_d->tapTracking;
+        const bool exceededSlop = m_d->tapExceededSlop;
+        const QModelIndex pressedIdx = m_d->tapPressedIndex;
         m_d->tapTracking = false;
-        if (m_d->tapExceededSlop) {
+        m_d->tapExceededSlop = false;
+        m_d->tapPressedIndex = QPersistentModelIndex();
+
+        if (wasTracking && exceededSlop) {
             // Suppress accidental click/selection when finishing a scroll drag
+            return true;
+        }
+        const bool scrollerIdle = !m_d->scroller ||
+                                  m_d->scroller->state() == QScroller::Inactive ||
+                                  m_d->scroller->state() == QScroller::Pressed;
+        if (wasTracking && !exceededSlop && scrollerIdle && pressedIdx.isValid()) {
+            // Deliberate tap within touch slop: explicitly select and activate the brush/resource
+            // (selectionCommand suppresses MouseButtonPress to prevent scroll-selection, so
+            //  we commit the selection here on clean release).
+            setCurrentIndex(pressedIdx);
+            if (selectionModel()) {
+                selectionModel()->select(pressedIdx, QItemSelectionModel::ClearAndSelect);
+            }
+            Q_EMIT currentResourceClicked(pressedIdx);
             return true;
         }
     }

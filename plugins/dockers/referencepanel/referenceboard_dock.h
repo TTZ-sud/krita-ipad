@@ -99,6 +99,7 @@ public:
 
 private Q_SLOTS:
     void slotAddImages();
+    void slotPickPhotos();
     void slotColorPicked(const QColor &color);
     void slotSelectionChanged(int index, qreal opacity);
     void slotOpacityChanged(int value);
