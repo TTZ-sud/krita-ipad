@@ -756,9 +756,9 @@ KisMainWindow::KisMainWindow(QUuid uuid)
     setTabPosition(Qt::RightDockWidgetArea, QTabWidget::North);
     setTabPosition(Qt::LeftDockWidgetArea, QTabWidget::North);
 
-    // Full-screen iPad window fit + automatic iPadOS 26 UIWindowScene / Split View / Stage Manager adaptation
+    // Full-screen iPad window fit + automatic iPadOS UIWindowScene / Split View / Stage Manager adaptation
     auto fitToIPadScreen = [this](const QRect &explicitBounds = QRect()) {
-        KisIOSWindowHelper::syncRootViewBounds();
+        KisIOSWindowHelper::syncRootViewBounds(this);
         QScreen *scr = (windowHandle() && windowHandle()->screen())
             ? windowHandle()->screen()
             : QGuiApplication::primaryScreen();
@@ -1041,44 +1041,49 @@ KisMainWindow::KisMainWindow(QUuid uuid)
                 applyPanelWidthPreset(0, 0, 0, true);
             });
 
-            // Modernize UI toggle (1:1 English ideal studio layout + restrained flat dark styling — switchable back anytime)
-            QAction *modernUiAct = ipadMenu->addAction(i18n("Modernize UI (Ideal Studio Layout)"));
+            // Clip Studio Paint Studio UI toggle (default ON on iPadOS — switchable back to Classic Krita anytime)
+            QAction *modernUiAct = ipadMenu->addAction(i18n("Clip Studio Paint Style"));
             modernUiAct->setCheckable(true);
-            modernUiAct->setChecked(displayRc.value(QStringLiteral("iPadModernizeUI"), false).toBool());
+            modernUiAct->setChecked(displayRc.value(QStringLiteral("iPadCSPStyle"), true).toBool());
             connect(modernUiAct, &QAction::toggled, this, [configPath, applyIPadPhotoshopLayout](bool enabled) {
                 QSettings rc(configPath + QStringLiteral("/kritadisplayrc"), QSettings::IniFormat);
-                rc.setValue(QStringLiteral("iPadModernizeUI"), enabled);
+                rc.setValue(QStringLiteral("iPadCSPStyle"), enabled);
                 rc.sync();
                 const QString baseTouchQss = QStringLiteral(
-                    "QMainWindow::separator { width: 10px; height: 10px; background: #1e1e22; border: 1px solid #2b2b30; }"
-                    "QMainWindow::separator:hover { background: #4a9eff; }"
-                    "QTabBar::tab { min-height: 26px; padding: 3px 10px; }"
+                    "QMainWindow::separator { width: 8px; height: 8px; background: #262626; border: 1px solid #1b1b1b; }"
+                    "QMainWindow::separator:hover { background: #3b82f6; }"
+                    "QTabBar::tab { min-height: 25px; padding: 3px 10px; }"
                     "QMenu::item { padding: 7px 24px 7px 14px; }"
-                    "QMenuBar::item { padding: 6px 10px; }"
-                    "QDockWidget::title { padding: 5px 8px; }"
+                    "QMenuBar::item { padding: 5px 10px; }"
+                    "QDockWidget::title { padding: 4px 8px; }"
                 );
                 if (enabled) {
+                    // Authentic Clip Studio Paint dark neutral studio gray + crisp flat blue active accent
                     qApp->setStyleSheet(baseTouchQss + QStringLiteral(
-                        "QMainWindow, QDialog { background-color: #141416; color: #dcdce2; }"
-                        "QMenuBar { background-color: #141416; color: #d4d4da; border-bottom: 1px solid #26262b; }"
-                        "QMenuBar::item:selected { background-color: #26262c; border-radius: 3px; }"
-                        "QMenu { background-color: #1d1d21; color: #e0e0e6; border: 1px solid #323239; padding: 3px; }"
-                        "QMenu::item:selected { background-color: #303038; border-radius: 3px; }"
-                        "QToolBar { background-color: #18181b; border: none; border-bottom: 1px solid #26262b; spacing: 3px; padding: 2px 4px; }"
-                        "QDockWidget { background-color: #1b1b1e; color: #d6d6dc; titlebar-close-icon: none; }"
-                        "QDockWidget::title { background-color: #1f1f23; border-bottom: 1px solid #2a2a30; font-weight: 500; }"
-                        "QTabBar::tab { background-color: #18181b; color: #9c9ca6; border: none; border-bottom: 2px solid transparent; margin-right: 1px; }"
-                        "QTabBar::tab:selected { background-color: #222227; color: #ededf2; border-bottom: 2px solid #c8c8d0; }"
-                        "QPushButton, QToolButton { background-color: #242429; color: #e2e2e8; border: 1px solid #34343c; border-radius: 4px; padding: 4px 8px; min-height: 22px; }"
-                        "QPushButton:hover, QToolButton:hover { background-color: #2e2e35; border-color: #464650; }"
-                        "QPushButton:checked, QToolButton:checked { background-color: #3a3a44; border-color: #82828e; color: #ffffff; }"
-                        "QListView, QTreeView { background-color: #19191c; alternate-background-color: #1d1d21; border: 1px solid #28282e; }"
-                        "QSlider::groove:horizontal { height: 4px; background: #323239; border-radius: 2px; }"
-                        "QSlider::handle:horizontal { width: 16px; height: 16px; margin: -6px 0; background: #d4d4dc; border: 1px solid #141416; border-radius: 8px; }"
-                        "QScrollBar:vertical { background: #18181b; width: 8px; margin: 0; }"
-                        "QScrollBar::handle:vertical { background: #383840; min-height: 24px; border-radius: 4px; }"
+                        "QMainWindow, QDialog { background-color: #2c2c2c; color: #e4e4e4; }"
+                        "QMdiArea { background-color: #222222; }"
+                        "QMenuBar { background-color: #292929; color: #e0e0e0; border-bottom: 1px solid #1c1c1c; }"
+                        "QMenuBar::item:selected { background-color: #3b82f6; color: #ffffff; border-radius: 2px; }"
+                        "QMenu { background-color: #323232; color: #e4e4e4; border: 1px solid #1a1a1a; padding: 3px; }"
+                        "QMenu::item:selected { background-color: #3b82f6; color: #ffffff; border-radius: 2px; }"
+                        "QToolBar { background-color: #303030; border: none; border-bottom: 1px solid #1d1d1d; spacing: 2px; padding: 2px 4px; }"
+                        "QDockWidget { background-color: #343434; color: #e2e2e2; border: 1px solid #1e1e1e; titlebar-close-icon: none; }"
+                        "QDockWidget::title { background-color: #2c2c2c; border-bottom: 1px solid #1d1d1d; font-weight: 500; }"
+                        "QTabBar::tab { background-color: #2a2a2a; color: #b0b0b0; border: 1px solid #1e1e1e; border-bottom: none; margin-right: 1px; }"
+                        "QTabBar::tab:selected { background-color: #3b3b3b; color: #ffffff; border-top: 2px solid #3b82f6; }"
+                        "QPushButton, QToolButton { background-color: #3e3e3e; color: #e6e6e6; border: 1px solid #222222; border-radius: 3px; padding: 4px 8px; min-height: 22px; }"
+                        "QPushButton:hover, QToolButton:hover { background-color: #4a4a4a; border-color: #555555; }"
+                        "QPushButton:checked, QToolButton:checked { background-color: #3b82f6; border-color: #2563eb; color: #ffffff; }"
+                        "QListView, QTreeView { background-color: #2f2f2f; alternate-background-color: #343434; border: 1px solid #202020; selection-background-color: #3b82f6; selection-color: #ffffff; }"
+                        "QListView::item:selected, QTreeView::item:selected { background-color: #3b82f6; color: #ffffff; }"
+                        "QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit { background-color: #262626; color: #eaeaea; border: 1px solid #484848; border-radius: 2px; padding: 2px 5px; }"
+                        "QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus { border-color: #3b82f6; }"
+                        "QSlider::groove:horizontal { height: 4px; background: #222222; border: 1px solid #444444; border-radius: 2px; }"
+                        "QSlider::sub-page:horizontal { background: #3b82f6; border-radius: 2px; }"
+                        "QSlider::handle:horizontal { width: 14px; height: 14px; margin: -6px 0; background: #e0e0e0; border: 1px solid #1c1c1c; border-radius: 7px; }"
+                        "QScrollBar:vertical { background: #282828; width: 8px; margin: 0; }"
+                        "QScrollBar::handle:vertical { background: #525252; min-height: 24px; border-radius: 4px; }"
                     ));
-                    // Snap immediately to the 1:1 English ideal studio layout
                     applyIPadPhotoshopLayout();
                 } else {
                     qApp->setStyleSheet(baseTouchQss);

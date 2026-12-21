@@ -384,6 +384,16 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
     case QEvent::MouseButtonPress:
     case QEvent::MouseButtonDblClick: {
         QMouseEvent *mouseEvent = static_cast<QMouseEvent*>(event);
+#ifdef Q_OS_IOS
+        // Drop iOS/Qt-synthesized mouse events during or immediately after an Apple Pencil
+        // stroke so stray cursor jumps never draw connecting lines after lifting the stylus.
+        if (mouseEvent->source() != Qt::MouseEventNotSynthesized &&
+            (d->iosTabletStrokeActive || (d->iosLastTabletTimer.isValid() && d->iosLastTabletTimer.elapsed() < 220))) {
+            event->accept();
+            retval = true;
+            break;
+        }
+#endif
 
         if (d->popupWidget) {
             retval = true;
@@ -399,6 +409,14 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
     }
     case QEvent::MouseButtonRelease: {
         QMouseEvent *mouseEvent = static_cast<QMouseEvent*>(event);
+#ifdef Q_OS_IOS
+        if (mouseEvent->source() != Qt::MouseEventNotSynthesized &&
+            (d->iosTabletStrokeActive || (d->iosLastTabletTimer.isValid() && d->iosLastTabletTimer.elapsed() < 220))) {
+            event->accept();
+            retval = true;
+            break;
+        }
+#endif
         retval = d->matcher.buttonReleased(mouseEvent->button(), mouseEvent);
         event->setAccepted(retval);
         break;
@@ -494,6 +512,14 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
     }
     case QEvent::MouseMove: {
         QMouseEvent *mouseEvent = static_cast<QMouseEvent*>(event);
+#ifdef Q_OS_IOS
+        if (mouseEvent->source() != Qt::MouseEventNotSynthesized &&
+            (d->iosTabletStrokeActive || (d->iosLastTabletTimer.isValid() && d->iosLastTabletTimer.elapsed() < 220))) {
+            event->accept();
+            retval = true;
+            break;
+        }
+#endif
         retval = compressMoveEventCommon(mouseEvent);
 
         break;
@@ -608,6 +634,10 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
     }
     case QEvent::TabletPress: {
         QTabletEvent *tabletEvent = static_cast<QTabletEvent*>(event);
+#ifdef Q_OS_IOS
+        d->iosTabletStrokeActive = true;
+        d->iosLastTabletTimer.start();
+#endif
 
         {
             //Make sure the input actions know we are active.
@@ -638,6 +668,9 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
     }
     case QEvent::TabletMove: {
         QTabletEvent *tabletEvent = static_cast<QTabletEvent*>(event);
+#ifdef Q_OS_IOS
+        d->iosLastTabletTimer.start();
+#endif
         retval = compressMoveEventCommon(tabletEvent);
 
         if (d->tabletLatencyTracker) {
@@ -654,6 +687,13 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
     }
     case QEvent::TabletRelease: {
         QTabletEvent *tabletEvent = static_cast<QTabletEvent*>(event);
+#ifdef Q_OS_IOS
+        // Flush/discard any pending compressed TabletMove BEFORE releasing the stroke
+        // so stale samples cannot draw trailing lines after lifting the Apple Pencil.
+        d->resetCompressor();
+        d->iosTabletStrokeActive = false;
+        d->iosLastTabletTimer.start();
+#endif
         retval = d->matcher.buttonReleased(tabletEvent->button(), tabletEvent);
         retval = true;
         event->setAccepted(true);
@@ -742,6 +782,9 @@ bool KisInputManager::eventFilterImpl(QEvent * event)
             return true;
         }
         QTouchEvent *touchEvent = static_cast<QTouchEvent*>(event);
+#ifdef Q_OS_IOS
+        d->resetCompressor();
+#endif
 
         retval = d->matcher.touchEndEvent(touchEvent);
 

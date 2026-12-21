@@ -50,6 +50,12 @@ KisInputManager::Private::Private(KisInputManager *qq, KoToolManager *toolManage
     moveEventCompressor.setDelay(cfg.tabletEventsDelay());
     testingAcceptCompressedTabletEvents = cfg.testingAcceptCompressedTabletEvents();
     testingCompressBrushEvents = cfg.testingCompressBrushEvents();
+#ifdef Q_OS_IOS
+    // Keep high-frequency Apple Pencil coalesced samples fluid (240Hz-friendly)
+    moveEventCompressor.setDelay(3);
+    testingAcceptCompressedTabletEvents = false;
+    testingCompressBrushEvents = false;
+#endif
 
     if (cfg.trackTabletEventLatency()) {
         tabletLatencyTracker = new TabletLatencyTracker();

@@ -27,13 +27,16 @@ public:
     void unsetCanvas() override { m_canvas = 0; setEnabled(false);}
 public Q_SLOTS:
     void canvasResourceChanged(int key = 0, const QVariant& v = QVariant());
+    Q_INVOKABLE void importAbrFile(const QString &abrPath);
 private Q_SLOTS:
     void slotImportAbrAsPresets();
+    void slotOpenPhotoshopBrushSettings();
     void slotQuickBrushControlChanged();
     void slotDuplicateActivePreset();
     void slotSaveActivePreset();
     void syncQuickBrushControls();
 private:
+    void importAbrFiles(const QStringList &files);
     QPointer<KisCanvas2> m_canvas;
     KisPaintOpPresetsChooserPopup* m_presetChooser;
     QWidget *m_quickControlsPanel {nullptr};

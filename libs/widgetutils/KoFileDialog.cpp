@@ -264,6 +264,17 @@ void KoFileDialog::createFileDialog()
 QString KoFileDialog::filename()
 {
     QString url;
+#ifdef Q_OS_IOS
+    if (d->type == OpenFile || d->type == ImportFile) {
+        const QStringList picked = KoIOSFileAccess::pickFilesFromDocumentPicker(false);
+        if (!picked.isEmpty()) {
+            url = picked.first();
+            d->mimeType = KisMimeDatabase::mimeTypeForFile(url, true);
+            saveUsedDir(url, d->dialogName);
+        }
+        return url;
+    }
+#endif
     createFileDialog();
 
 #ifdef Q_OS_ANDROID
@@ -380,6 +391,17 @@ QString KoFileDialog::filename()
 QStringList KoFileDialog::filenames()
 {
     QStringList urls;
+#ifdef Q_OS_IOS
+    if (d->type == OpenFile || d->type == OpenFiles || d->type == ImportFile || d->type == ImportFiles) {
+        const bool multi = (d->type == OpenFiles || d->type == ImportFiles);
+        urls = KoIOSFileAccess::pickFilesFromDocumentPicker(multi);
+        if (!urls.isEmpty()) {
+            d->mimeType = KisMimeDatabase::mimeTypeForFile(urls.first(), true);
+            saveUsedDir(urls.first(), d->dialogName);
+        }
+        return urls;
+    }
+#endif
 
     createFileDialog();
     if (d->fileDialog->exec() == QDialog::Accepted) {

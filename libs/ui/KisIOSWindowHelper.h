@@ -14,7 +14,7 @@ class QWidget;
 namespace KisIOSWindowHelper {
 
 KRITAUI_EXPORT QRect currentWindowSceneBounds();
-KRITAUI_EXPORT void syncRootViewBounds();
+KRITAUI_EXPORT void syncRootViewBounds(QWidget *mainWindow = nullptr);
 KRITAUI_EXPORT void dismissKeyboard();
 KRITAUI_EXPORT void installSceneGeometryObserver(QWidget *mainWindow, std::function<void(const QRect &)> onBoundsChanged);
 

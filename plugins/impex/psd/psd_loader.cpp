@@ -5,6 +5,9 @@
  */
 #include "psd_loader.h"
 
+#include <cmath>
+#include <cstring>
+
 #include <QApplication>
 
 #include <QStack>
@@ -630,12 +633,125 @@ KisImportExportErrorCode PSDLoader::decode(QIODevice &io)
                     if (adjBytes.size() >= 4 && readBEU16(2) != 0) {
                         filterCfg = makeCfg(QStringLiteral("desaturate"));
                     }
-                } else if (adjKey == QLatin1String("brit") || adjKey == QLatin1String("curv") ||
-                           adjKey == QLatin1String("expA")) {
+                } else if (adjKey == QLatin1String("brit")) {
+                    // Photoshop Brightness/Contrast: brightness (i16, -150..150), contrast (i16, -50..100)
+                    filterCfg = makeCfg(QStringLiteral("brightnesscontrast"));
+                    if (filterCfg && adjBytes.size() >= 4) {
+                        const double bNorm = qBound(-1.0, static_cast<double>(readBE16(0)) / 150.0, 1.0);
+                        const double cNorm = qBound(-1.0, static_cast<double>(readBE16(2)) / 100.0, 1.0);
+                        // Build a 5-point brightness/contrast tone curve matching Photoshop's response
+                        QStringList pts;
+                        const double xs[5] = {0.0, 0.25, 0.5, 0.75, 1.0};
+                        for (int k = 0; k < 5; ++k) {
+                            double y = xs[k] + bNorm * 0.35;
+                            y = (y - 0.5) * (1.0 + cNorm * 0.65) + 0.5;
+                            y = qBound(0.0, y, 1.0);
+                            pts << QStringLiteral("%1,%2").arg(xs[k], 0, 'f', 4).arg(y, 0, 'f', 4);
+                        }
+                        filterCfg->setProperty(QStringLiteral("curve"), pts.join(QLatin1Char(';')) + QLatin1Char(';'));
+                    }
+                } else if (adjKey == QLatin1String("curv")) {
+                    // Photoshop Curves (`curv`): version (u16), channel bitmask (u32),
+                    // followed by pointCount (u16) + pointCount * (outY u16, inX u16) per enabled channel.
                     filterCfg = makeCfg(QStringLiteral("perchannel"));
+                    if (filterCfg && adjBytes.size() >= 8) {
+                        auto readBEU32 = [&](int off) -> quint32 {
+                            if (off < 0 || off + 4 > adjBytes.size()) return 0;
+                            const uchar *p = reinterpret_cast<const uchar *>(adjBytes.constData() + off);
+                            return (quint32(p[0]) << 24) | (quint32(p[1]) << 16) | (quint32(p[2]) << 8) | quint32(p[3]);
+                        };
+                        const quint16 ver = readBEU16(0);
+                        int pos = 2;
+                        quint32 mask = 0;
+                        if (ver == 1 || ver == 4) {
+                            mask = readBEU32(pos);
+                            pos += 4;
+                        }
+                        // Map Photoshop channel bits (0=Master/Lightness, 1=R, 2=G, 3=B) to Krita perchannel curves
+                        filterCfg->setProperty(QStringLiteral("nTransfers"), 8);
+                        for (int ch = 0; ch < 5 && pos + 2 <= adjBytes.size(); ++ch) {
+                            if (!(mask & (1u << ch))) {
+                                continue;
+                            }
+                            const quint16 ptCount = readBEU16(pos);
+                            pos += 2;
+                            if (ptCount < 2 || ptCount > 64 || pos + ptCount * 4 > adjBytes.size()) {
+                                break;
+                            }
+                            QStringList pts;
+                            pts.reserve(ptCount);
+                            for (quint16 pIdx = 0; pIdx < ptCount; ++pIdx) {
+                                const double outY = qBound(0.0, readBEU16(pos) / 255.0, 1.0);
+                                const double inX = qBound(0.0, readBEU16(pos + 2) / 255.0, 1.0);
+                                pos += 4;
+                                pts << QStringLiteral("%1,%2").arg(inX, 0, 'f', 4).arg(outY, 0, 'f', 4);
+                            }
+                            // Krita perchannel: curve0=R, curve1=G, curve2=B, curve3=A, curve4=Hue, curve5=Sat, curve6=Lightness
+                            const QString curveKey = (ch == 0) ? QStringLiteral("curve6")
+                                                   : (ch == 1) ? QStringLiteral("curve0")
+                                                   : (ch == 2) ? QStringLiteral("curve1")
+                                                   : (ch == 3) ? QStringLiteral("curve2")
+                                                               : QString();
+                            if (!curveKey.isEmpty()) {
+                                filterCfg->setProperty(curveKey, pts.join(QLatin1Char(';')) + QLatin1Char(';'));
+                            }
+                        }
+                    }
+                } else if (adjKey == QLatin1String("expA")) {
+                    // Photoshop Exposure (`expA`): version (u16), exposure (f32 BE), offset (f32 BE), gamma (f32 BE)
+                    filterCfg = makeCfg(QStringLiteral("brightnesscontrast"));
+                    if (filterCfg && adjBytes.size() >= 14) {
+                        auto readBEF32 = [&](int off) -> float {
+                            if (off < 0 || off + 4 > adjBytes.size()) return 0.0f;
+                            const uchar *p = reinterpret_cast<const uchar *>(adjBytes.constData() + off);
+                            quint32 bits = (quint32(p[0]) << 24) | (quint32(p[1]) << 16) | (quint32(p[2]) << 8) | quint32(p[3]);
+                            float val = 0.0f;
+                            memcpy(&val, &bits, sizeof(float));
+                            return val;
+                        };
+                        const double expVal = qBound(-6.0, static_cast<double>(readBEF32(2)), 6.0);
+                        const double offsetVal = qBound(-0.5, static_cast<double>(readBEF32(6)), 0.5);
+                        const double gammaVal = qBound(0.1, static_cast<double>(readBEF32(10)), 9.99);
+                        const double mult = std::pow(2.0, expVal);
+                        QStringList pts;
+                        for (int k = 0; k <= 8; ++k) {
+                            const double x = k / 8.0;
+                            double y = qBound(0.0, x * mult + offsetVal, 1.0);
+                            y = std::pow(y, 1.0 / gammaVal);
+                            pts << QStringLiteral("%1,%2").arg(x, 0, 'f', 4).arg(qBound(0.0, y, 1.0), 0, 'f', 4);
+                        }
+                        filterCfg->setProperty(QStringLiteral("curve"), pts.join(QLatin1Char(';')) + QLatin1Char(';'));
+                    }
                 } else if (adjKey == QLatin1String("vibA")) {
+                    // Photoshop Vibrance (`vibA` descriptor): extract `vibrance` and `Strt` int32 values
                     filterCfg = makeCfg(QStringLiteral("hsvadjustment"));
-                } else if (adjKey == QLatin1String("phfl") || adjKey == QLatin1String("selc")) {
+                    if (filterCfg && adjBytes.size() >= 16) {
+                        auto readDescInt32 = [&](const QByteArray &token) -> int {
+                            const int idx = adjBytes.indexOf(token);
+                            if (idx >= 0 && idx + token.size() + 8 <= adjBytes.size()) {
+                                // Descriptor key followed by 'long' (4 bytes) + int32 BE (4 bytes)
+                                const int longIdx = adjBytes.indexOf("long", idx + token.size());
+                                if (longIdx >= 0 && longIdx <= idx + token.size() + 8 && longIdx + 8 <= adjBytes.size()) {
+                                    const uchar *p = reinterpret_cast<const uchar *>(adjBytes.constData() + longIdx + 4);
+                                    return static_cast<qint32>((quint32(p[0]) << 24) | (quint32(p[1]) << 16) | (quint32(p[2]) << 8) | quint32(p[3]));
+                                }
+                            }
+                            return 0;
+                        };
+                        const int vib = readDescInt32("vibrance");
+                        const int sat = readDescInt32("Strt");
+                        filterCfg->setProperty(QStringLiteral("s"), qBound(-100, sat + vib / 2, 100));
+                    }
+                } else if (adjKey == QLatin1String("phfl")) {
+                    // Photoshop Photo Filter (`phfl`): density (i32) + preserveLuminosity (u8)
+                    filterCfg = makeCfg(QStringLiteral("colorbalance"));
+                    if (filterCfg && adjBytes.size() >= 19) {
+                        const int density = qBound(0, static_cast<int>(readBE16(16)), 100);
+                        filterCfg->setProperty(QStringLiteral("cyan_red_midtones"), density / 3);
+                        filterCfg->setProperty(QStringLiteral("yellow_blue_midtones"), -density / 3);
+                        filterCfg->setProperty(QStringLiteral("preserve_luminosity"), true);
+                    }
+                } else if (adjKey == QLatin1String("selc")) {
                     filterCfg = makeCfg(QStringLiteral("colorbalance"));
                 } else if (adjKey == QLatin1String("grdm")) {
                     filterCfg = makeCfg(QStringLiteral("gradientmap"));

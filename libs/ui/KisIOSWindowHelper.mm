@@ -71,11 +71,14 @@ QRect currentWindowSceneBounds()
     }
 }
 
-void syncRootViewBounds()
+void syncRootViewBounds(QWidget *mainWindow)
 {
     @autoreleasepool {
         if (@available(iOS 13.0, *)) {
             Class textEffectsCls = NSClassFromString(@"UITextEffectsWindow");
+            Class qiosViewCls = NSClassFromString(@"QIOSView");
+            CGRect activeSceneBounds = CGRectZero;
+
             for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
                 if (![scene isKindOfClass:[UIWindowScene class]]) {
                     continue;
@@ -89,6 +92,8 @@ void syncRootViewBounds()
                 if (CGRectIsEmpty(sceneBounds)) {
                     continue;
                 }
+                activeSceneBounds = sceneBounds;
+
                 for (UIWindow *w in ws.windows) {
                     if (w.hidden) {
                         continue;
@@ -100,10 +105,58 @@ void syncRootViewBounds()
                         w.frame = sceneBounds;
                     }
                     UIView *rootView = w.rootViewController.view;
-                    if (rootView && !CGRectEqualToRect(rootView.frame, w.bounds)) {
-                        rootView.frame = w.bounds;
+                    if (rootView) {
+                        if (!CGRectEqualToRect(rootView.frame, w.bounds)) {
+                            rootView.frame = w.bounds;
+                        }
+                        // Force every top-level QIOSView hosted inside QIOSViewController's
+                        // rootView to fill rootView.bounds (this is what manual window
+                        // shrinking triggers via UIKit layoutSubviews on iPadOS).
+                        for (UIView *sub in rootView.subviews) {
+                            if (sub.hidden) {
+                                continue;
+                            }
+                            if (!qiosViewCls || [sub isKindOfClass:qiosViewCls]) {
+                                sub.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+                                if (!CGRectEqualToRect(sub.frame, rootView.bounds)) {
+                                    sub.frame = rootView.bounds;
+                                }
+                                [sub setNeedsLayout];
+                                [sub layoutIfNeeded];
+                            }
+                        }
                         [rootView setNeedsLayout];
                         [rootView layoutIfNeeded];
+                    }
+                }
+            }
+
+            // Directly synchronize KisMainWindow's backing QIOSView if available.
+            // If Qt's QWidget size still lags behind the UIKit scene bounds on cold launch
+            // (or after a modal/popup dismissal), perform a 1pt-then-exact frame nudge so
+            // QIOSView::layoutSubviews fires QWindowSystemInterface::handleGeometryChange
+            // automatically — identical to shrinking/expanding the iPad window, with no
+            // Stage Manager or iPadOS 26 beta windowing required.
+            if (mainWindow && mainWindow->windowHandle()) {
+                const WId wid = mainWindow->windowHandle()->winId();
+                if (wid) {
+                    UIView *qtView = (__bridge UIView *)reinterpret_cast<void *>(wid);
+                    UIView *host = qtView.superview;
+                    CGRect target = (host && !CGRectIsEmpty(host.bounds)) ? host.bounds : activeSceneBounds;
+                    if (qtView && !CGRectIsEmpty(target)) {
+                        qtView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+                        const bool frameMismatch = !CGRectEqualToRect(qtView.frame, target);
+                        const bool qtSizeMismatch = (qAbs(mainWindow->width() - qRound(target.size.width)) > 24 ||
+                                                     qAbs(mainWindow->height() - qRound(target.size.height)) > 48);
+                        if (frameMismatch || qtSizeMismatch) {
+                            CGRect nudge = target;
+                            nudge.size.width = MAX(100.0, target.size.width - 1.0);
+                            qtView.frame = nudge;
+                            [qtView layoutIfNeeded];
+                            qtView.frame = target;
+                            [qtView setNeedsLayout];
+                            [qtView layoutIfNeeded];
+                        }
                     }
                 }
             }
@@ -142,7 +195,7 @@ void installSceneGeometryObserver(QWidget *mainWindow, std::function<void(const 
         if (!guard) {
             return;
         }
-        syncRootViewBounds();
+        syncRootViewBounds(guard.data());
         // Pass an empty QRect so KisMainWindow always queries Qt's own
         // QScreen::availableGeometry() (already scaled by QT_SCALE_FACTOR),
         // rather than raw UIKit points which mismatch when UI Scale != 100%.
@@ -153,6 +206,7 @@ void installSceneGeometryObserver(QWidget *mainWindow, std::function<void(const 
     // UIWindowScene geometry commits are applied immediately without manual shrinking.
     NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
     NSArray<NSNotificationName> *names = @[
+        UIWindowDidBecomeVisibleNotification,
         UIWindowDidBecomeKeyNotification,
         UIApplicationDidBecomeActiveNotification,
         UIDeviceOrientationDidChangeNotification
@@ -166,14 +220,19 @@ void installSceneGeometryObserver(QWidget *mainWindow, std::function<void(const 
             QTimer::singleShot(30, guard.data(), [trigger]() {
                 trigger();
             });
+            QTimer::singleShot(180, guard.data(), [trigger]() {
+                trigger();
+            });
         }];
         void *retainedToken = (__bridge_retained void *)token;
         new IOSObserverCleanup(retainedToken, mainWindow);
     }
 
-    // Post-launch settle passes to catch asynchronous iPadOS 26 windowing commits
-    QTimer::singleShot(120, mainWindow, [trigger]() { trigger(); });
-    QTimer::singleShot(450, mainWindow, [trigger]() { trigger(); });
+    // Post-launch settle passes to catch asynchronous iPadOS windowing & splash-close commits
+    QTimer::singleShot(50, mainWindow, [trigger]() { trigger(); });
+    QTimer::singleShot(200, mainWindow, [trigger]() { trigger(); });
+    QTimer::singleShot(600, mainWindow, [trigger]() { trigger(); });
+    QTimer::singleShot(1200, mainWindow, [trigger]() { trigger(); });
 }
 
 } // namespace KisIOSWindowHelper

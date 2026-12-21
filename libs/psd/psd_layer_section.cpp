@@ -495,24 +495,30 @@ void flattenNodes(KisNodeSP node, QList<FlattenedNode> &nodes)
         const KisShapeLayer *shapeLayer = qobject_cast<KisShapeLayer*>(child.data());
 
         if (isGroupLayer) {
-            {
-                FlattenedNode item;
-                item.node = child;
-                item.type = FlattenedNode::SECTION_DIVIDER;
-                nodes << item;
-            }
-
-            flattenNodes(child, nodes);
-
-            {
-                FlattenedNode item;
-                item.node = child;
-                if (child->collapsed()) {
-                    item.type = FlattenedNode::FOLDER_CLOSED;
-                } else {
-                    item.type = FlattenedNode::FOLDER_OPEN;
+            if (child->name().endsWith(QLatin1String(" [Clipping]"))) {
+                // Synthetic Clipping Group created on PSD import: unwrap directly so
+                // Photoshop receives the base layer + clipping=1 layers without an extra folder.
+                flattenNodes(child, nodes);
+            } else {
+                {
+                    FlattenedNode item;
+                    item.node = child;
+                    item.type = FlattenedNode::SECTION_DIVIDER;
+                    nodes << item;
                 }
-                nodes << item;
+
+                flattenNodes(child, nodes);
+
+                {
+                    FlattenedNode item;
+                    item.node = child;
+                    if (child->collapsed()) {
+                        item.type = FlattenedNode::FOLDER_CLOSED;
+                    } else {
+                        item.type = FlattenedNode::FOLDER_OPEN;
+                    }
+                    nodes << item;
+                }
             }
         } else if (shapeLayer) {
             if (shapeLayer->shapes().size() > 1) {

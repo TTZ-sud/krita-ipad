@@ -5,6 +5,7 @@
  */
 
 
+#include <QElapsedTimer>
 #include <QList>
 #include <QPointer>
 #include <QEvent>
@@ -115,5 +116,9 @@ public:
     KisSharedPtr<TabletLatencyTracker> tabletLatencyTracker;
 #ifdef Q_OS_WIN
     bool ignoreHighFunctionKeys = false;
+#endif
+#ifdef Q_OS_IOS
+    bool iosTabletStrokeActive = false;
+    QElapsedTimer iosLastTabletTimer;
 #endif
 };

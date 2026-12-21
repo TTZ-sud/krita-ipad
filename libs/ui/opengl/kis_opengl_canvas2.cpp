@@ -320,7 +320,7 @@ void KisOpenGLCanvas2::paintEvent(QPaintEvent *e)
         d->shouldSkipRenderingPass = true;
         QOpenGLWidget::paintEvent(e);
         d->shouldSkipRenderingPass = false;
-        QTimer::singleShot(8, this,
+        QTimer::singleShot(4, this,
             [this, updateRect = *d->updateRect] () {
                 if (updateRect.isEmpty()) {
                     this->update();

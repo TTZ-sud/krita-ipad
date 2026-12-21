@@ -2393,7 +2393,12 @@ void KisConfig::setLineSmoothingStabilizeSensors(bool value)
 
 int KisConfig::tabletEventsDelay(bool defaultValue) const
 {
-    return (defaultValue ? 10 : m_cfg.readEntry("tabletEventsDelay", 10));
+#ifdef Q_OS_IOS
+    constexpr int kDefaultDelay = 3;
+#else
+    constexpr int kDefaultDelay = 10;
+#endif
+    return (defaultValue ? kDefaultDelay : m_cfg.readEntry("tabletEventsDelay", kDefaultDelay));
 }
 
 void KisConfig::setTabletEventsDelay(int value)

@@ -210,20 +210,18 @@ public:
             return false;
         }
         if (const QLineEdit *le = qobject_cast<const QLineEdit *>(w)) {
-            if (le->isReadOnly()) {
-                return false;
-            }
-            // Do not open the keyboard when tapping numeric slider spinboxes (Opacity/Size/etc.)
-            if (w->parentWidget() && w->parentWidget()->inherits("QAbstractSpinBox")) {
-                return false;
-            }
-            return true;
+            return !le->isReadOnly();
         }
         if (const QTextEdit *te = qobject_cast<const QTextEdit *>(w)) {
             return !te->isReadOnly();
         }
         if (const QPlainTextEdit *pte = qobject_cast<const QPlainTextEdit *>(w)) {
             return !pte->isReadOnly();
+        }
+        // Allow numeric spinboxes (Canvas Width/Height, Resolution/DPI, etc.) to open the keyboard,
+        // while keeping drag-sliders (KisAbstractSliderSpinBox) quiet unless their QLineEdit is focused.
+        if (w->inherits("QAbstractSpinBox") && !w->inherits("KisAbstractSliderSpinBox")) {
+            return true;
         }
         if (KisPart::exists()) {
             if (KisMainWindow *mw = KisPart::instance()->currentMainwindow()) {

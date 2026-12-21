@@ -32,6 +32,13 @@ KRITAWIDGETUTILS_EXPORT QStringList stageSecurityScopedFilesForRead(const QStrin
  */
 KRITAWIDGETUTILS_EXPORT void pickPhotosFromLibrary(std::function<void(const QStringList &)> callback);
 
+/**
+ * Presents Apple's native iPadOS Files app document picker (UIDocumentPickerViewController)
+ * synchronously via a nested QEventLoop, copying selected files (`asCopy:YES`) into Krita's
+ * local sandbox cache so .psd, .psb, .abr, .kra, .kpp, .bundle, and images open reliably.
+ */
+KRITAWIDGETUTILS_EXPORT QStringList pickFilesFromDocumentPicker(bool allowMultiple);
+
 } // namespace KoIOSFileAccess
 
 #endif // KOIOSFILEACCESS_H

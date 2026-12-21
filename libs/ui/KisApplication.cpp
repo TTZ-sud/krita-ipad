@@ -31,6 +31,7 @@
 #include <QDir>
 #include <QFile>
 #include <QLocale>
+#include <QDockWidget>
 #include <QMessageBox>
 #include <QProcessEnvironment>
 #include <QStringList>
@@ -393,10 +394,17 @@ bool KisApplication::event(QEvent *event)
     if (event->type() == QEvent::FileOpen) {
         QFileOpenEvent *openEvent = static_cast<QFileOpenEvent *>(event);
         QString filePath = openEvent->file();
+        if (filePath.isEmpty() && openEvent->url().isValid()) {
+            filePath = openEvent->url().isLocalFile()
+                ? openEvent->url().toLocalFile()
+                : openEvent->url().toString();
+        }
 #ifdef Q_OS_IOS
         filePath = KoIOSFileAccess::stageSecurityScopedFileForRead(filePath);
 #endif
-        fileOpenRequested(filePath);
+        if (!filePath.isEmpty()) {
+            fileOpenRequested(filePath);
+        }
         return true;
     }
 #endif
@@ -1173,8 +1181,24 @@ void KisApplication::fileOpenRequested(const QString &url)
         return;
     }
 
+    QString path = url;
+#ifdef Q_OS_IOS
+    path = KoIOSFileAccess::stageSecurityScopedFileForRead(path);
+    const QString lower = path.toLower();
+    if (lower.endsWith(QLatin1String(".abr"))) {
+        if (QDockWidget *presetDock = d->mainWindow->findChild<QDockWidget *>(QStringLiteral("PresetDocker"))) {
+            if (QMetaObject::invokeMethod(presetDock, "importAbrFile", Qt::QueuedConnection, Q_ARG(QString, path))) {
+                return;
+            }
+        }
+    } else if (lower.endsWith(QLatin1String(".bundle"))) {
+        d->mainWindow->installBundle(path);
+        return;
+    }
+#endif
+
     KisMainWindow::OpenFlags flags = d->batchRun ? KisMainWindow::BatchMode : KisMainWindow::None;
-    d->mainWindow->openDocument(url, flags);
+    d->mainWindow->openDocument(path, flags);
 }
 
 

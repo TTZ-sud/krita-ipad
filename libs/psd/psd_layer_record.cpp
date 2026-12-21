@@ -520,6 +520,13 @@ bool PSDLayerRecord::readImpl(QIODevice &io)
         if (infoBlocks.keys.contains("tsly") && infoBlocks.keys.contains("iOpa") && infoBlocks.transparencyShapesLayer == 0) {
             opacity = infoBlocks.blendFillOpacity;
             saiBlendMode = true;
+        } else if (infoBlocks.keys.contains("iOpa") && infoBlocks.blendFillOpacity < 255) {
+            // Standard Photoshop Fill Opacity (`iOpa`): combine with Layer Opacity so
+            // layers with Fill < 100% match Photoshop's visual compositing accurately.
+            opacity = static_cast<quint8>(qBound(
+                0,
+                qRound((static_cast<double>(opacity) * static_cast<double>(infoBlocks.blendFillOpacity)) / 255.0),
+                255));
         }
     }
 

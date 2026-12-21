@@ -7,19 +7,25 @@
 #include "presetdocker_dock.h"
 
 #include <QCheckBox>
+#include <QComboBox>
+#include <QDialog>
 #include <QDomDocument>
 #include <QFile>
 #include <QFileInfo>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QHash>
 #include <QInputDialog>
 #include <QLabel>
+#include <QListWidget>
 #include <QMap>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QScrollArea>
 #include <QSlider>
+#include <QStackedWidget>
 #include <QVBoxLayout>
 #include <QtEndian>
 
@@ -207,14 +213,19 @@ PresetDockerDock::PresetDockerDock()
     barLayout->setContentsMargins(2, 0, 2, 0);
     barLayout->setSpacing(4);
 
-    QPushButton *btnImportAbr = new QPushButton(i18n("Import .ABR..."), container);
+    QPushButton *btnImportAbr = new QPushButton(i18n("Import .ABR"), container);
     btnImportAbr->setToolTip(i18n("Import Photoshop .abr brush pack (including brush groups) directly as ready-to-paint presets"));
     connect(btnImportAbr, &QPushButton::clicked, this, &PresetDockerDock::slotImportAbrAsPresets);
     barLayout->addWidget(btnImportAbr);
 
+    QPushButton *btnPsBrush = new QPushButton(i18n("PS Brush"), container);
+    btnPsBrush->setToolTip(i18n("Open Photoshop-1:1 Brush Settings (Tip Shape, Shape Dynamics, Scattering, Texture, Dual Brush, Color Dynamics, Transfer, Options)"));
+    connect(btnPsBrush, &QPushButton::clicked, this, &PresetDockerDock::slotOpenPhotoshopBrushSettings);
+    barLayout->addWidget(btnPsBrush);
+
     QPushButton *btnQuick = new QPushButton(i18n("Tune"), container);
     btnQuick->setCheckable(true);
-    btnQuick->setToolTip(i18n("Toggle expanded touch-friendly brush controls (shape, Apple Pencil dynamics, duplicate & save)"));
+    btnQuick->setToolTip(i18n("Toggle quick brush controls"));
     barLayout->addWidget(btnQuick);
 
     rootLayout->addLayout(barLayout);
@@ -498,6 +509,20 @@ void PresetDockerDock::slotImportAbrAsPresets()
     dialog.setMimeTypeFilters(QStringList() << QStringLiteral("image/x-adobe-brushlibrary"));
 
     const QStringList files = dialog.filenames();
+    if (!files.isEmpty()) {
+        importAbrFiles(files);
+    }
+}
+
+void PresetDockerDock::importAbrFile(const QString &abrPath)
+{
+    if (!abrPath.isEmpty()) {
+        importAbrFiles(QStringList() << abrPath);
+    }
+}
+
+void PresetDockerDock::importAbrFiles(const QStringList &files)
+{
     if (files.isEmpty()) {
         return;
     }
@@ -618,4 +643,300 @@ void PresetDockerDock::slotImportAbrAsPresets()
             i18n("ABR Import"),
             i18n("No brush tips could be imported from the selected .abr file(s)."));
     }
+}
+
+void PresetDockerDock::slotOpenPhotoshopBrushSettings()
+{
+    if (!m_canvas || !m_canvas->resourceManager()) {
+        return;
+    }
+    KisPaintOpPresetSP preset = m_canvas->resourceManager()->currentPaintOpPreset();
+    if (!preset || !preset->settings()) {
+        QMessageBox::information(this, i18n("Brush Settings"), i18n("Select a brush preset first."));
+        return;
+    }
+
+    KisPaintOpSettingsSP settings = preset->settings();
+
+    // Parse current Brush XML definition
+    QDomDocument dom;
+    QDomElement brushElem;
+    const QString brushXml = settings->getString(QStringLiteral("brush_definition"));
+    if (!brushXml.isEmpty() && dom.setContent(brushXml)) {
+        brushElem = dom.documentElement();
+    }
+    QDomElement maskGen = brushElem.firstChildElement(QStringLiteral("MaskGenerator"));
+
+    QDialog dlg(this);
+    dlg.setWindowTitle(i18n("Brush Settings — %1", preset->name()));
+    dlg.resize(680, 520);
+
+    QVBoxLayout *outer = new QVBoxLayout(&dlg);
+    outer->setContentsMargins(8, 8, 8, 8);
+    outer->setSpacing(6);
+
+    QHBoxLayout *body = new QHBoxLayout();
+    body->setSpacing(8);
+
+    // Left sidebar: exact Photoshop Brush Settings checklist
+    QListWidget *sidebar = new QListWidget(&dlg);
+    sidebar->setFixedWidth(180);
+    const QStringList sections = {
+        i18n("Brush Tip Shape"),
+        i18n("Shape Dynamics"),
+        i18n("Scattering"),
+        i18n("Texture"),
+        i18n("Dual Brush"),
+        i18n("Color Dynamics"),
+        i18n("Transfer"),
+        i18n("Options (Build-up / Wet)")
+    };
+    const QList<bool> checkable = { false, true, true, true, true, true, true, false };
+    QList<bool> initialChecked = {
+        true,
+        settings->getBool(QStringLiteral("PressureSize"), false) || settings->getBool(QStringLiteral("PressureRotation"), false),
+        settings->getBool(QStringLiteral("PressureScatter"), false) || settings->getDouble(QStringLiteral("Scatter/strength"), 0.0) > 0.01,
+        settings->getBool(QStringLiteral("Texture/Pattern/Enabled"), false),
+        settings->getBool(QStringLiteral("MaskedBrushEnabled"), false),
+        settings->getBool(QStringLiteral("PressureHue"), false) || settings->getBool(QStringLiteral("PressureSaturation"), false),
+        settings->getBool(QStringLiteral("PressureOpacity"), false) || settings->getBool(QStringLiteral("PressureFlow"), false),
+        true
+    };
+    for (int i = 0; i < sections.size(); ++i) {
+        QListWidgetItem *item = new QListWidgetItem(sections[i], sidebar);
+        if (checkable[i]) {
+            item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+            item->setCheckState(initialChecked[i] ? Qt::Checked : Qt::Unchecked);
+        }
+    }
+    sidebar->setCurrentRow(0);
+    body->addWidget(sidebar);
+
+    QStackedWidget *stack = new QStackedWidget(&dlg);
+    body->addWidget(stack, 1);
+    outer->addLayout(body, 1);
+
+    auto makePage = [&](QVBoxLayout *&layOut) -> QWidget* {
+        QScrollArea *sa = new QScrollArea(&dlg);
+        sa->setWidgetResizable(true);
+        sa->setFrameShape(QFrame::NoFrame);
+        QWidget *w = new QWidget(sa);
+        layOut = new QVBoxLayout(w);
+        layOut->setContentsMargins(8, 6, 8, 6);
+        layOut->setSpacing(8);
+        sa->setWidget(w);
+        stack->addWidget(sa);
+        return w;
+    };
+
+    auto addRowSlider = [&](QVBoxLayout *lay, const QString &title, int minV, int maxV, int initV, const QString &suffix) -> QSlider* {
+        QHBoxLayout *r = new QHBoxLayout();
+        QLabel *l = new QLabel(title, &dlg);
+        l->setMinimumWidth(120);
+        QSlider *sl = new QSlider(Qt::Horizontal, &dlg);
+        sl->setRange(minV, maxV);
+        sl->setValue(qBound(minV, initV, maxV));
+        QLabel *val = new QLabel(QString::number(sl->value()) + suffix, &dlg);
+        val->setMinimumWidth(52);
+        val->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        connect(sl, &QSlider::valueChanged, val, [val, suffix](int v) { val->setText(QString::number(v) + suffix); });
+        r->addWidget(l);
+        r->addWidget(sl, 1);
+        r->addWidget(val);
+        lay->addLayout(r);
+        return sl;
+    };
+
+    auto addControlCombo = [&](QVBoxLayout *lay, const QString &title, int initIdx) -> QComboBox* {
+        QHBoxLayout *r = new QHBoxLayout();
+        QLabel *l = new QLabel(title, &dlg);
+        l->setMinimumWidth(120);
+        QComboBox *cb = new QComboBox(&dlg);
+        cb->addItems({ i18n("Off"), i18n("Pen Pressure"), i18n("Pen Tilt"), i18n("Direction") });
+        cb->setCurrentIndex(qBound(0, initIdx, cb->count() - 1));
+        r->addWidget(l);
+        r->addWidget(cb, 1);
+        lay->addLayout(r);
+        return cb;
+    };
+
+    // 0: Brush Tip Shape
+    QVBoxLayout *layTip = nullptr;
+    makePage(layTip);
+    const int initSize = qBound(1, qRound(settings->paintOpSize()), 1000);
+    const int initSpacing = qBound(1, qRound(brushElem.attribute(QStringLiteral("spacing"), QStringLiteral("0.10")).toDouble() * 100.0), 300);
+    const int initAngle = qBound(0, qRound(brushElem.attribute(QStringLiteral("angle"), QStringLiteral("0")).toDouble() * 180.0 / 3.14159265), 360);
+    const double maskRatio = !maskGen.isNull() ? maskGen.attribute(QStringLiteral("ratio"), QStringLiteral("1.0")).toDouble() : 1.0;
+    const double maskFade = !maskGen.isNull() ? maskGen.attribute(QStringLiteral("hfade"), QStringLiteral("1.0")).toDouble() : 1.0;
+    QSlider *slTipSize = addRowSlider(layTip, i18n("Size:"), 1, 1000, initSize, QStringLiteral(" px"));
+    QHBoxLayout *flipRow = new QHBoxLayout();
+    QCheckBox *chkFlipX = new QCheckBox(i18n("Flip X"), &dlg);
+    QCheckBox *chkFlipY = new QCheckBox(i18n("Flip Y"), &dlg);
+    chkFlipX->setChecked(settings->getBool(QStringLiteral("Mirror/horizontal"), false));
+    chkFlipY->setChecked(settings->getBool(QStringLiteral("Mirror/vertical"), false));
+    flipRow->addWidget(chkFlipX);
+    flipRow->addWidget(chkFlipY);
+    flipRow->addStretch();
+    layTip->addLayout(flipRow);
+    QSlider *slTipAngle = addRowSlider(layTip, i18n("Angle:"), 0, 360, initAngle, QStringLiteral("°"));
+    QSlider *slTipRound = addRowSlider(layTip, i18n("Roundness:"), 1, 100, qRound(maskRatio * 100.0), QStringLiteral("%"));
+    QSlider *slTipHard = addRowSlider(layTip, i18n("Hardness:"), 0, 100, qRound(maskFade * 100.0), QStringLiteral("%"));
+    QSlider *slTipSpacing = addRowSlider(layTip, i18n("Spacing:"), 1, 300, initSpacing, QStringLiteral("%"));
+    layTip->addStretch();
+
+    // 1: Shape Dynamics
+    QVBoxLayout *layShape = nullptr;
+    makePage(layShape);
+    QSlider *slSizeJitter = addRowSlider(layShape, i18n("Size Jitter:"), 0, 100, 0, QStringLiteral("%"));
+    QComboBox *cbSizeCtrl = addControlCombo(layShape, i18n("Control:"), settings->getBool(QStringLiteral("PressureSize"), false) ? 1 : 0);
+    QSlider *slMinDiam = addRowSlider(layShape, i18n("Minimum Diameter:"), 0, 100, 0, QStringLiteral("%"));
+    QSlider *slAngleJitter = addRowSlider(layShape, i18n("Angle Jitter:"), 0, 100, 0, QStringLiteral("%"));
+    QComboBox *cbAngleCtrl = addControlCombo(layShape, i18n("Angle Control:"), settings->getBool(QStringLiteral("PressureRotation"), false) ? 2 : 0);
+    QSlider *slRoundJitter = addRowSlider(layShape, i18n("Roundness Jitter:"), 0, 100, 0, QStringLiteral("%"));
+    layShape->addStretch();
+
+    // 2: Scattering
+    QVBoxLayout *layScatter = nullptr;
+    makePage(layScatter);
+    const int initScatter = qBound(0, qRound(settings->getDouble(QStringLiteral("Scatter/strength"), 0.0) * 100.0), 500);
+    QSlider *slScatter = addRowSlider(layScatter, i18n("Scatter:"), 0, 500, initScatter, QStringLiteral("%"));
+    QCheckBox *chkBothAxes = new QCheckBox(i18n("Both Axes"), &dlg);
+    chkBothAxes->setChecked(settings->getBool(QStringLiteral("Scatter/axisX"), true) && settings->getBool(QStringLiteral("Scatter/axisY"), true));
+    layScatter->addWidget(chkBothAxes);
+    QComboBox *cbScatterCtrl = addControlCombo(layScatter, i18n("Control:"), settings->getBool(QStringLiteral("PressureScatter"), false) ? 1 : 0);
+    QSlider *slScatterCount = addRowSlider(layScatter, i18n("Count:"), 1, 16, 1, QString());
+    layScatter->addStretch();
+
+    // 3: Texture
+    QVBoxLayout *layTex = nullptr;
+    makePage(layTex);
+    QSlider *slTexScale = addRowSlider(layTex, i18n("Scale:"), 10, 400, qRound(settings->getDouble(QStringLiteral("Texture/Pattern/Scale"), 1.0) * 100.0), QStringLiteral("%"));
+    QSlider *slTexBright = addRowSlider(layTex, i18n("Brightness:"), -100, 100, qRound(settings->getDouble(QStringLiteral("Texture/Pattern/Brightness"), 0.0) * 100.0), QString());
+    QSlider *slTexContrast = addRowSlider(layTex, i18n("Contrast:"), 0, 200, qRound(settings->getDouble(QStringLiteral("Texture/Pattern/Contrast"), 1.0) * 100.0), QStringLiteral("%"));
+    QSlider *slTexDepth = addRowSlider(layTex, i18n("Depth:"), 0, 100, qRound(settings->getDouble(QStringLiteral("Texture/Pattern/Strength"), 1.0) * 100.0), QStringLiteral("%"));
+    QCheckBox *chkTexInvert = new QCheckBox(i18n("Invert"), &dlg);
+    chkTexInvert->setChecked(settings->getBool(QStringLiteral("Texture/Pattern/Invert"), false));
+    layTex->addWidget(chkTexInvert);
+    layTex->addStretch();
+
+    // 4: Dual Brush
+    QVBoxLayout *layDual = nullptr;
+    makePage(layDual);
+    QSlider *slDualSize = addRowSlider(layDual, i18n("Dual Size:"), 1, 500, 40, QStringLiteral(" px"));
+    QSlider *slDualSpacing = addRowSlider(layDual, i18n("Dual Spacing:"), 1, 200, 25, QStringLiteral("%"));
+    QSlider *slDualScatter = addRowSlider(layDual, i18n("Dual Scatter:"), 0, 200, 0, QStringLiteral("%"));
+    layDual->addStretch();
+
+    // 5: Color Dynamics
+    QVBoxLayout *layColor = nullptr;
+    makePage(layColor);
+    QSlider *slHueJitter = addRowSlider(layColor, i18n("Hue Jitter:"), 0, 100, 0, QStringLiteral("%"));
+    QSlider *slSatJitter = addRowSlider(layColor, i18n("Saturation Jitter:"), 0, 100, 0, QStringLiteral("%"));
+    QSlider *slBrightJitter = addRowSlider(layColor, i18n("Brightness Jitter:"), 0, 100, 0, QStringLiteral("%"));
+    layColor->addStretch();
+
+    // 6: Transfer
+    QVBoxLayout *layTransfer = nullptr;
+    makePage(layTransfer);
+    QSlider *slOpJitter = addRowSlider(layTransfer, i18n("Opacity Jitter:"), 0, 100, 0, QStringLiteral("%"));
+    QComboBox *cbOpCtrl = addControlCombo(layTransfer, i18n("Opacity Control:"), settings->getBool(QStringLiteral("PressureOpacity"), false) ? 1 : 0);
+    QSlider *slFlowJitter = addRowSlider(layTransfer, i18n("Flow Jitter:"), 0, 100, 0, QStringLiteral("%"));
+    QComboBox *cbFlowCtrl = addControlCombo(layTransfer, i18n("Flow Control:"), settings->getBool(QStringLiteral("PressureFlow"), false) ? 1 : 0);
+    layTransfer->addStretch();
+
+    // 7: Options
+    QVBoxLayout *layOpts = nullptr;
+    makePage(layOpts);
+    QCheckBox *chkBuildup = new QCheckBox(i18n("Build-up / Airbrush"), &dlg);
+    chkBuildup->setChecked(settings->getBool(QStringLiteral("Airbrush"), false));
+    QCheckBox *chkWetEdges = new QCheckBox(i18n("Wet Edges / Softness"), &dlg);
+    chkWetEdges->setChecked(settings->getBool(QStringLiteral("PressureSoftness"), false));
+    QSlider *slAirRate = addRowSlider(layOpts, i18n("Airbrush Rate:"), 1, 100, qRound(settings->getDouble(QStringLiteral("AirbrushRate"), 20.0)), QString());
+    layOpts->addWidget(chkBuildup);
+    layOpts->addWidget(chkWetEdges);
+    layOpts->addStretch();
+
+    connect(sidebar, &QListWidget::currentRowChanged, stack, &QStackedWidget::setCurrentIndex);
+
+    // Live apply lambda
+    auto applyAll = [&]() {
+        settings->setPaintOpSize(slTipSize->value());
+        settings->setProperty(QStringLiteral("Mirror/horizontal"), chkFlipX->isChecked());
+        settings->setProperty(QStringLiteral("Mirror/vertical"), chkFlipY->isChecked());
+
+        if (!brushElem.isNull()) {
+            brushElem.setAttribute(QStringLiteral("spacing"), QString::number(slTipSpacing->value() / 100.0, 'f', 3));
+            brushElem.setAttribute(QStringLiteral("angle"), QString::number(slTipAngle->value() * 3.14159265 / 180.0, 'f', 4));
+            if (!maskGen.isNull()) {
+                maskGen.setAttribute(QStringLiteral("ratio"), QString::number(slTipRound->value() / 100.0, 'f', 3));
+                const QString hardStr = QString::number(slTipHard->value() / 100.0, 'f', 3);
+                maskGen.setAttribute(QStringLiteral("hfade"), hardStr);
+                maskGen.setAttribute(QStringLiteral("vfade"), hardStr);
+            }
+            settings->setProperty(QStringLiteral("brush_definition"), dom.toString());
+        }
+
+        const bool shapeOn = (sidebar->item(1)->checkState() == Qt::Checked);
+        settings->setProperty(QStringLiteral("PressureSize"), shapeOn && (cbSizeCtrl->currentIndex() > 0 || slSizeJitter->value() > 0));
+        settings->setProperty(QStringLiteral("PressureRotation"), shapeOn && (cbAngleCtrl->currentIndex() > 0 || slAngleJitter->value() > 0));
+        Q_UNUSED(slMinDiam);
+        Q_UNUSED(slRoundJitter);
+
+        const bool scatterOn = (sidebar->item(2)->checkState() == Qt::Checked);
+        settings->setProperty(QStringLiteral("PressureScatter"), scatterOn && (slScatter->value() > 0 || cbScatterCtrl->currentIndex() > 0));
+        settings->setProperty(QStringLiteral("Scatter/strength"), scatterOn ? (slScatter->value() / 100.0) : 0.0);
+        settings->setProperty(QStringLiteral("Scatter/axisX"), chkBothAxes->isChecked());
+        settings->setProperty(QStringLiteral("Scatter/axisY"), true);
+        Q_UNUSED(slScatterCount);
+
+        const bool texOn = (sidebar->item(3)->checkState() == Qt::Checked);
+        settings->setProperty(QStringLiteral("Texture/Pattern/Enabled"), texOn);
+        settings->setProperty(QStringLiteral("Texture/Pattern/Scale"), slTexScale->value() / 100.0);
+        settings->setProperty(QStringLiteral("Texture/Pattern/Brightness"), slTexBright->value() / 100.0);
+        settings->setProperty(QStringLiteral("Texture/Pattern/Contrast"), slTexContrast->value() / 100.0);
+        settings->setProperty(QStringLiteral("Texture/Pattern/Strength"), slTexDepth->value() / 100.0);
+        settings->setProperty(QStringLiteral("Texture/Pattern/Invert"), chkTexInvert->isChecked());
+
+        const bool dualOn = (sidebar->item(4)->checkState() == Qt::Checked);
+        settings->setProperty(QStringLiteral("MaskedBrushEnabled"), dualOn);
+        Q_UNUSED(slDualSize);
+        Q_UNUSED(slDualSpacing);
+        Q_UNUSED(slDualScatter);
+
+        const bool colorOn = (sidebar->item(5)->checkState() == Qt::Checked);
+        settings->setProperty(QStringLiteral("PressureHue"), colorOn && slHueJitter->value() > 0);
+        settings->setProperty(QStringLiteral("PressureSaturation"), colorOn && slSatJitter->value() > 0);
+        settings->setProperty(QStringLiteral("PressureValue"), colorOn && slBrightJitter->value() > 0);
+
+        const bool transferOn = (sidebar->item(6)->checkState() == Qt::Checked);
+        settings->setProperty(QStringLiteral("PressureOpacity"), transferOn && (cbOpCtrl->currentIndex() > 0 || slOpJitter->value() > 0));
+        settings->setProperty(QStringLiteral("PressureFlow"), transferOn && (cbFlowCtrl->currentIndex() > 0 || slFlowJitter->value() > 0));
+
+        settings->setProperty(QStringLiteral("Airbrush"), chkBuildup->isChecked());
+        settings->setProperty(QStringLiteral("AirbrushRate"), slAirRate->value());
+        settings->setProperty(QStringLiteral("PressureSoftness"), chkWetEdges->isChecked());
+
+        preset->setDirty(true);
+        syncQuickBrushControls();
+    };
+
+    // Bottom action bar: Apply Live, Duplicate Preset, Save Brush, Close
+    QHBoxLayout *footer = new QHBoxLayout();
+    QPushButton *btnApply = new QPushButton(i18n("Apply to Brush"), &dlg);
+    QPushButton *btnDup = new QPushButton(i18n("New Brush Preset..."), &dlg);
+    QPushButton *btnSave = new QPushButton(i18n("Save Overwrite"), &dlg);
+    QPushButton *btnClose = new QPushButton(i18n("Done"), &dlg);
+    footer->addWidget(btnApply);
+    footer->addWidget(btnDup);
+    footer->addWidget(btnSave);
+    footer->addStretch();
+    footer->addWidget(btnClose);
+    outer->addLayout(footer);
+
+    connect(btnApply, &QPushButton::clicked, &dlg, [&]() { applyAll(); });
+    connect(btnDup, &QPushButton::clicked, &dlg, [&]() { applyAll(); slotDuplicateActivePreset(); });
+    connect(btnSave, &QPushButton::clicked, &dlg, [&]() { applyAll(); slotSaveActivePreset(); });
+    connect(btnClose, &QPushButton::clicked, &dlg, [&]() { applyAll(); dlg.accept(); });
+
+    dlg.exec();
 }

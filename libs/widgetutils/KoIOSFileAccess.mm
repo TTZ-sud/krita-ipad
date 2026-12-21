@@ -12,6 +12,7 @@
 #include <QCryptographicHash>
 #include <QDebug>
 #include <QDir>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QStandardPaths>
@@ -262,6 +263,158 @@ void pickPhotosFromLibrary(std::function<void(const QStringList &)> callback)
             [presenter presentViewController:picker animated:YES completion:nil];
         }
     }
+}
+
+} // namespace KoIOSFileAccess
+
+static NSMutableArray *g_activeDocPickers = nil;
+
+@interface KisIOSDocumentPickerDelegate : NSObject <UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate>
+@property (nonatomic, copy) void (^completionBlock)(NSArray<NSString *> *paths);
+@property (nonatomic, assign) BOOL finished;
+@end
+
+@implementation KisIOSDocumentPickerDelegate
+
+- (void)finishWithPaths:(NSArray<NSString *> *)paths
+{
+    if (self.finished) {
+        return;
+    }
+    self.finished = YES;
+    if (self.completionBlock) {
+        self.completionBlock(paths ?: @[]);
+    }
+    [g_activeDocPickers removeObject:self];
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls
+{
+    Q_UNUSED(controller);
+    const QString cacheBase = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    const QString importDir = cacheBase + QStringLiteral("/krita_ios_imports/") +
+                              QUuid::createUuid().toString(QUuid::Id128).left(12);
+    QDir().mkpath(importDir);
+    NSString *nsImportDir = importDir.toNSString();
+
+    NSMutableArray<NSString *> *copiedPaths = [NSMutableArray arrayWithCapacity:urls.count];
+    NSFileManager *fm = [NSFileManager defaultManager];
+
+    for (NSURL *url in urls) {
+        BOOL scoped = [url startAccessingSecurityScopedResource];
+        NSString *name = url.lastPathComponent;
+        if (name.length == 0) {
+            name = @"imported_file";
+        }
+        NSString *destPath = [nsImportDir stringByAppendingPathComponent:name];
+        NSURL *destUrl = [NSURL fileURLWithPath:destPath];
+        if ([fm fileExistsAtPath:destPath]) {
+            [fm removeItemAtPath:destPath error:nil];
+        }
+        NSError *err = nil;
+        if ([fm copyItemAtURL:url toURL:destUrl error:&err]) {
+            [copiedPaths addObject:destPath];
+        } else {
+            NSData *data = [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:&err];
+            if (data && [data writeToURL:destUrl atomically:YES]) {
+                [copiedPaths addObject:destPath];
+            } else if (url.path.length > 0) {
+                [copiedPaths addObject:url.path];
+            }
+        }
+        if (scoped) {
+            [url stopAccessingSecurityScopedResource];
+        }
+    }
+
+    [self finishWithPaths:copiedPaths];
+}
+
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller
+{
+    Q_UNUSED(controller);
+    [self finishWithPaths:@[]];
+}
+
+- (void)presentationControllerDidDismiss:(UIPresentationController *)presentationController
+{
+    Q_UNUSED(presentationController);
+    [self finishWithPaths:@[]];
+}
+
+@end
+
+namespace KoIOSFileAccess {
+
+QStringList pickFilesFromDocumentPicker(bool allowMultiple)
+{
+    QStringList result;
+    @autoreleasepool {
+        if (@available(iOS 14.0, *)) {
+            UIViewController *presenter = nil;
+            for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+                if (![scene isKindOfClass:[UIWindowScene class]]) {
+                    continue;
+                }
+                UIWindowScene *ws = (UIWindowScene *)scene;
+                if (ws.activationState != UISceneActivationStateForegroundActive &&
+                    ws.activationState != UISceneActivationStateForegroundInactive) {
+                    continue;
+                }
+                for (UIWindow *w in ws.windows) {
+                    if (w.isKeyWindow && w.rootViewController) {
+                        presenter = w.rootViewController;
+                        break;
+                    }
+                }
+                if (!presenter && ws.windows.count > 0) {
+                    presenter = ws.windows.firstObject.rootViewController;
+                }
+                if (presenter) {
+                    break;
+                }
+            }
+            while (presenter.presentedViewController) {
+                presenter = presenter.presentedViewController;
+            }
+            if (!presenter) {
+                qWarning() << "KoIOSFileAccess::pickFilesFromDocumentPicker: no presenting UIViewController found";
+                return result;
+            }
+
+            if (!g_activeDocPickers) {
+                g_activeDocPickers = [NSMutableArray array];
+            }
+
+            // UTTypeItem allows picking ALL file types (.psd, .psb, .abr, .kra, .kpp, .bundle, images)
+            // directly from the native iPadOS Files app, with asCopy:YES for immediate sandbox read access.
+            NSArray<UTType *> *types = @[UTTypeItem];
+            UIDocumentPickerViewController *picker =
+                [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:types asCopy:YES];
+            picker.allowsMultipleSelection = allowMultiple ? YES : NO;
+
+            QEventLoop loop;
+            KisIOSDocumentPickerDelegate *delegate = [[KisIOSDocumentPickerDelegate alloc] init];
+            QStringList *resultPtr = &result;
+            QEventLoop *loopPtr = &loop;
+            delegate.completionBlock = ^(NSArray<NSString *> *paths) {
+                resultPtr->reserve(static_cast<int>(paths.count));
+                for (NSString *p in paths) {
+                    resultPtr->append(QString::fromNSString(p));
+                }
+                if (loopPtr->isRunning()) {
+                    loopPtr->quit();
+                }
+            };
+            picker.delegate = delegate;
+            picker.presentationController.delegate = delegate;
+            [g_activeDocPickers addObject:delegate];
+
+            [presenter presentViewController:picker animated:YES completion:nil];
+            loop.exec();
+        }
+    }
+    return result;
 }
 
 } // namespace KoIOSFileAccess
