@@ -648,7 +648,7 @@ KisImportExportErrorCode PSDLoader::decode(QIODevice &io)
                             y = qBound(0.0, y, 1.0);
                             pts << QStringLiteral("%1,%2").arg(xs[k], 0, 'f', 4).arg(y, 0, 'f', 4);
                         }
-                        filterCfg->setProperty(QStringLiteral("curve"), pts.join(QLatin1Char(';')) + QLatin1Char(';'));
+                        filterCfg->setProperty(QStringLiteral("curve"), QString(pts.join(QLatin1Char(';')) + QLatin1Char(';')));
                     }
                 } else if (adjKey == QLatin1String("curv")) {
                     // Photoshop Curves (`curv`): version (u16), channel bitmask (u32),
@@ -693,7 +693,7 @@ KisImportExportErrorCode PSDLoader::decode(QIODevice &io)
                                                    : (ch == 3) ? QStringLiteral("curve2")
                                                                : QString();
                             if (!curveKey.isEmpty()) {
-                                filterCfg->setProperty(curveKey, pts.join(QLatin1Char(';')) + QLatin1Char(';'));
+                                filterCfg->setProperty(curveKey, QString(pts.join(QLatin1Char(';')) + QLatin1Char(';')));
                             }
                         }
                     }
@@ -720,7 +720,7 @@ KisImportExportErrorCode PSDLoader::decode(QIODevice &io)
                             y = std::pow(y, 1.0 / gammaVal);
                             pts << QStringLiteral("%1,%2").arg(x, 0, 'f', 4).arg(qBound(0.0, y, 1.0), 0, 'f', 4);
                         }
-                        filterCfg->setProperty(QStringLiteral("curve"), pts.join(QLatin1Char(';')) + QLatin1Char(';'));
+                        filterCfg->setProperty(QStringLiteral("curve"), QString(pts.join(QLatin1Char(';')) + QLatin1Char(';')));
                     }
                 } else if (adjKey == QLatin1String("vibA")) {
                     // Photoshop Vibrance (`vibA` descriptor): extract `vibrance` and `Strt` int32 values
