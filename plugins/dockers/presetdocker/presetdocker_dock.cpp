@@ -650,7 +650,7 @@ void PresetDockerDock::slotOpenPhotoshopBrushSettings()
     if (!m_canvas || !m_canvas->resourceManager()) {
         return;
     }
-    KisPaintOpPresetSP preset = m_canvas->resourceManager()->currentPaintOpPreset();
+    KisPaintOpPresetSP preset = m_canvas->resourceManager()->resource(KoCanvasResource::CurrentPaintOpPreset).value<KisPaintOpPresetSP>();
     if (!preset || !preset->settings()) {
         QMessageBox::information(this, i18n("Brush Settings"), i18n("Select a brush preset first."));
         return;
